@@ -1,0 +1,52 @@
+{
+ "test_images": 162,
+ "accuracy": 0.944,
+ "macro_f1": 0.945,
+ "per_class": {
+  "lengan_panjang": {
+   "precision": 0.985,
+   "recall": 0.889,
+   "f1": 0.934,
+   "n": 72
+  },
+  "lengan_pendek": {
+   "precision": 0.929,
+   "recall": 1.0,
+   "f1": 0.963,
+   "n": 52
+  },
+  "luaran_jaket": {
+   "precision": 0.902,
+   "recall": 0.974,
+   "f1": 0.937,
+   "n": 38
+  }
+ },
+ "confusion": {
+  "lengan_panjang": {
+   "lengan_panjang": 64,
+   "lengan_pendek": 4,
+   "luaran_jaket": 4
+  },
+  "lengan_pendek": {
+   "lengan_panjang": 0,
+   "lengan_pendek": 52,
+   "luaran_jaket": 0
+  },
+  "luaran_jaket": {
+   "lengan_panjang": 1,
+   "lengan_pendek": 0,
+   "luaran_jaket": 37
+  }
+ },
+ "class_order": [
+  "lengan_panjang",
+  "lengan_pendek",
+  "luaran_jaket"
+ ],
+ "clo": {
+  "lengan_pendek": 0.57,
+  "lengan_panjang": 0.61,
+  "luaran_jaket": 0.96
+ }
+}

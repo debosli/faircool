@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FairCool</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Kamera membaca pakaian orang di ruangan, model ML memperkirakan siapa yang kedinginan, lalu memilih suhu AC 24–27 °C yang paling adil.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Public+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: a working page, read top to bottom. The demo sits first as a two-column
+   bench (camera | decision) divided by a hairline, then three reading sections.
+   No cards: rules and spacing separate things. Colour is reserved for meaning:
+   blue = wants warmer, orange = wants cooler, ink for everything else. */
+:root {
+  --paper: #f3f4f1; --paper-2: #e9ebe6; --ink: #1a211d; --muted: #5a645e; --rule: #d3d8d2;
+  --cold: #2c6bb0; --hot: #c8661f; --calm: #7d8a82; --tag: #161c19; --tag-ink: #f3f4f1;
+  --f-display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "Public Sans", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #121513; --paper-2: #1a1f1c; --ink: #e6eae6; --muted: #98a39c; --rule: #2b322e;
+  --cold: #6ea6e6; --hot: #e8935a; --calm: #8e9a93; --tag: #0b0d0c; --tag-ink: #e6eae6; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --paper: #121513; --paper-2: #1a1f1c; --ink: #e6eae6; --muted: #98a39c; --rule: #2b322e;
+  --cold: #6ea6e6; --hot: #e8935a; --calm: #8e9a93; --tag: #0b0d0c; --tag-ink: #e6eae6; color-scheme: dark }
+* { box-sizing: border-box }
+html { scroll-behavior: smooth }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--f-body); -webkit-font-smoothing: antialiased }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--paper) }
+img { max-width: 100% }
+[hidden] { display: none !important }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)) }
+h1, h2, h3 { font-family: var(--f-display); font-stretch: 85%; margin: 0; text-wrap: balance; line-height: 1.08 }
+h2 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); font-weight: 700 }
+h3 { font-size: 1.15rem; font-weight: 700; font-stretch: 100% }
+p { margin: 0 }
+a { color: inherit; text-underline-offset: 3px }
+.num { font-variant-numeric: tabular-nums }
+.muted { color: var(--muted) }
+.small { font-size: .875rem }
+.kicker { font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+button, select, input { font: inherit; color: inherit }
+
+/* top bar */
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--paper); border-bottom: 1px solid var(--rule) }
+.bar .wrap { display: flex; align-items: baseline; gap: 8px 28px; flex-wrap: wrap; padding-block: 12px }
+.mark { font-family: var(--f-display); font-weight: 800; font-size: 1.35rem; font-stretch: 75%; letter-spacing: -.01em; text-decoration: none }
+.bar nav { display: flex; gap: 4px 20px; flex-wrap: wrap; font-size: .92rem }
+.bar nav a { text-decoration: none; color: var(--muted) }
+.bar nav a:hover { color: var(--ink) }
+
+/* intro */
+.intro { padding-block: 36px 20px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 12px 48px; align-items: end }
+.intro h1 { font-size: clamp(2.2rem, 5.4vw, 3.9rem); font-weight: 800; font-stretch: 75%; letter-spacing: -.015em; max-width: 14ch }
+.intro p { color: var(--muted); max-width: 44ch }
+@media (max-width: 820px) { .intro { grid-template-columns: minmax(0, 1fr) } }
+
+/* the bench: camera | decision */
+.bench { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); border-top: 2px solid var(--ink) }
+.bench > * { min-width: 0 }
+.bench .left { padding: 18px 28px 28px 0; border-right: 1px solid var(--rule) }
+.bench .right { padding: 18px 0 28px 28px; display: flex; flex-direction: column; gap: 22px }
+@media (max-width: 900px) { .bench { grid-template-columns: minmax(0, 1fr) } .bench .left { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--rule) } .bench .right { padding-left: 0 } }
+.tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 14px }
+.btn { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: .92rem; cursor: pointer; transition: transform .12s cubic-bezier(.2,.7,.3,1) }
+.btn:active { transform: translateY(1px) }
+.btn.line { background: transparent; color: var(--ink) }
+.link { border: 0; background: none; padding: 4px 0; cursor: pointer; font-size: .92rem; text-decoration: underline; text-underline-offset: 3px; color: var(--ink) }
+.link[aria-pressed="true"] { font-weight: 600; text-decoration-thickness: 2px }
+.tools .spacer { flex: 1 }
+.samples { display: flex; gap: 6px; align-items: center }
+.samples button { width: 44px; height: 44px; padding: 0; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; cursor: pointer; background: none }
+.samples button[aria-pressed="true"] { border: 2px solid var(--ink) }
+.samples img { width: 100%; height: 100%; object-fit: cover; display: block }
+.stage { position: relative; background: var(--paper-2); border-radius: 4px; overflow: hidden; display: grid; place-items: center; min-height: 240px }
+.stage canvas { display: block; max-width: 100%; height: auto; max-height: 70vh }
+.status { margin-top: 10px; font-size: .84rem; color: var(--muted); display: flex; gap: 4px 16px; flex-wrap: wrap }
+.status b { color: var(--ink); font-weight: 600 }
+.note { margin-top: 10px; font-size: .88rem; border-left: 3px solid var(--hot); padding: 2px 0 2px 10px }
+
+/* decision column */
+.reco .temp { font-family: var(--f-display); font-weight: 800; font-stretch: 70%; font-size: clamp(4rem, 9vw, 6.4rem); line-height: .9; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
+.reco .temp span { font-size: .38em; font-weight: 600; letter-spacing: 0; margin-left: 4px }
+.reco .why { margin-top: 10px; max-width: 42ch }
+.strip svg { width: 100%; height: auto; display: block }
+.strip text { font-family: var(--f-body); font-size: 11px; fill: var(--muted) }
+.key { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-top: 4px; flex-wrap: wrap }
+.key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px }
+.block { border-top: 1px solid var(--rule); padding-top: 16px; display: flex; flex-direction: column; gap: 10px }
+.people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.people li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: .92rem }
+.people li:last-child { border-bottom: 0 }
+.people select { border: 1px solid var(--rule); background: var(--paper); border-radius: 4px; padding: 3px 6px; font-size: .88rem; max-width: 100% }
+.feel { font-weight: 600; white-space: nowrap }
+.feel.cold { color: var(--cold) } .feel.hot { color: var(--hot) } .feel.calm { color: var(--calm) }
+.range { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; font-size: .92rem }
+.range output { font-variant-numeric: tabular-nums; font-weight: 600 }
+.range input { grid-column: 1 / -1; width: 100%; accent-color: var(--ink) }
+.ac { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; align-items: center }
+.ac .now { font-family: var(--f-display); font-weight: 700; font-stretch: 80%; font-size: 2.2rem; font-variant-numeric: tabular-nums; line-height: 1 }
+.row { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center }
+
+/* fullscreen: camera on the left, the decision on the right, dark */
+#bench:fullscreen, #bench.present { background: #0d100e; color: #e6eae6; border: 0; padding: 20px; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); align-content: start; overflow-y: auto; --rule: #2b322e; --muted: #98a39c; --ink: #e6eae6; --paper: #0d100e; --paper-2: #000 }
+#bench.present { position: fixed; inset: 0; z-index: 50; overflow: auto }
+#bench:fullscreen .left, #bench.present .left { border-right-color: #2b322e }
+#bench:fullscreen .stage canvas, #bench.present .stage canvas { max-height: 86vh }
+#bench:fullscreen .fs-hide, #bench.present .fs-hide { display: none }
+#bench:fullscreen .reco .temp, #bench.present .reco .temp { font-size: clamp(4rem, 8vw, 7rem) }
+.exit { position: fixed; top: max(14px, env(safe-area-inset-top, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); z-index: 60 }
+
+/* reading sections */
+section.read { padding-block: 64px 8px }
+.read .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px 48px; align-items: end; border-top: 2px solid var(--ink); padding-top: 18px; margin-bottom: 28px }
+.read .head p { color: var(--muted); max-width: 52ch }
+@media (max-width: 820px) { .read .head { grid-template-columns: minmax(0, 1fr) } }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 36px }
+@media (max-width: 820px) { .cols { grid-template-columns: minmax(0, 1fr) } }
+.cols p { font-size: .95rem }
+.cols h3 { margin-bottom: 6px }
+.step-no { font-family: var(--f-display); font-weight: 800; font-size: 2.6rem; font-stretch: 70%; line-height: 1; color: var(--muted); margin-bottom: 6px }
+.diagram { overflow-x: auto; margin-bottom: 28px }
+.diagram svg { min-width: 640px; width: 100%; height: auto; display: block }
+.diagram text { font-family: var(--f-body); fill: var(--ink) }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px 48px }
+@media (max-width: 860px) { .two { grid-template-columns: minmax(0, 1fr) } }
+.two > div { min-width: 0; display: flex; flex-direction: column; gap: 10px }
+.chart svg { width: 100%; height: auto; display: block }
+.chart text { font-family: var(--f-body); font-size: 12px; fill: var(--muted) }
+.chart .val { fill: var(--ink); font-weight: 600 }
+.scroll { overflow-x: auto }
+table { width: 100%; border-collapse: collapse; font-size: .9rem }
+th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums }
+th:first-child, td:first-child { text-align: left; padding-left: 0 }
+th { font-weight: 600; color: var(--muted); font-size: .8rem }
+tr.mine td { font-weight: 600 }
+.limits { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: .95rem; max-width: 70ch }
+.phases { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule) }
+.phases li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 24px; padding: 14px 0; border-bottom: 1px solid var(--rule) }
+@media (max-width: 640px) { .phases li { grid-template-columns: minmax(0, 1fr) } }
+.phases b { font-family: var(--f-display); font-stretch: 85%; font-size: 1.05rem }
+footer { margin-top: 64px; border-top: 1px solid var(--rule); padding-block: 20px 40px; font-size: .84rem; color: var(--muted) }
+footer p + p { margin-top: 6px }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important } }
+</style>
+</head>
+<body>
+
+<header class="bar"><div class="wrap">
+  <a class="mark" href="#coba">FairCool</a>
+  <nav aria-label="Bagian halaman">
+    <a href="#coba">Coba</a>
+    <a href="#cara-kerja">Cara kerjanya</a>
+    <a href="#akurasi">Seberapa akurat</a>
+    <a href="#di-gedung">Kalau dipasang di gedung</a>
+  </nav>
+</div></header>
+
+<main class="wrap" id="coba">
+  <div class="intro">
+    <h1>AC yang melihat siapa yang kedinginan</h1>
+    <p>Kamera membaca pakaian tiap orang. Model yang dilatih dari 26.666 jawaban kuesioner memperkirakan siapa yang kedinginan atau kepanasan, lalu memilih suhu AC antara 24 dan 27 °C yang paling adil untuk semua.</p>
+  </div>
+
+  <div class="bench" id="bench">
+    <div class="left">
+      <div class="tools">
+        <button class="btn" id="btnCam" type="button">Pakai kamera</button>
+        <button class="link" id="btnFlip" type="button" hidden>Ganti kamera</button>
+        <label class="link" for="fileIn">Unggah foto</label>
+        <input id="fileIn" type="file" accept="image/*" hidden>
+        <div class="samples" id="samples" aria-label="Foto contoh"></div>
+        <span class="spacer"></span>
+        <button class="link" id="btnSound" type="button" aria-pressed="false">Suara mati</button>
+        <button class="link" id="btnFull" type="button">Layar penuh</button>
+      </div>
+      <div class="stage"><canvas id="stage" width="640" height="420" aria-label="Gambar dengan hasil deteksi tiap orang"></canvas></div>
+      <div class="status" id="status"><span id="stEngine">Memuat model…</span><span id="stCount"></span></div>
+      <p class="note" id="note" hidden></p>
+    </div>
+
+    <div class="right">
+      <div class="reco">
+        <div class="kicker">Suhu yang disarankan</div>
+        <div class="temp" id="recoTemp">--<span>°C</span></div>
+        <p class="why" id="recoWhy"></p>
+      </div>
+
+      <div class="strip">
+        <div id="strip"></div>
+        <div class="key"><span><i style="background:var(--cold)"></i>ingin lebih hangat</span><span><i style="background:var(--hot)"></i>ingin lebih dingin</span></div>
+      </div>
+
+      <div class="block">
+        <div class="kicker">Orang yang terlihat</div>
+        <ul class="people" id="people"></ul>
+        <p class="small muted fs-hide">Tebakan pakaian bisa salah. Pilih yang benar di daftar ini.</p>
+      </div>
+
+      <div class="block fs-hide">
+        <div class="kicker">Keadaan ruang</div>
+        <div class="range"><label for="inTa">Suhu ruang</label><output id="outTa"></output><input id="inTa" type="range" min="20" max="30" step="0.5" value="22"></div>
+        <div class="range"><label for="inTo">Suhu di luar</label><output id="outTo"></output><input id="inTo" type="range" min="22" max="36" step="0.5" value="31"></div>
+        <div class="range"><label for="inRh">Kelembapan</label><output id="outRh"></output><input id="inRh" type="range" min="40" max="85" step="1" value="62"></div>
+        <div class="row small"><button class="link" id="btnWeather" type="button">Ambil suhu luar Jakarta sekarang</button><span class="muted" id="weatherMsg"></span></div>
+      </div>
+
+      <div class="block">
+        <div class="kicker">AC ruangan (simulasi)</div>
+        <div class="ac">
+          <div class="now" id="acNow">22,0°</div>
+          <p class="small" id="acMsg"></p>
+        </div>
+        <div class="row small">
+          <button class="link" id="btnAuto" type="button" aria-pressed="true">Atur otomatis</button>
+          <button class="link" id="vCold" type="button">Ada yang bilang kedinginan (<span id="nCold">0</span>)</button>
+          <button class="link" id="vHot" type="button">Ada yang bilang kepanasan (<span id="nHot">0</span>)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <button class="btn exit" id="btnExit" type="button" hidden>Keluar layar penuh</button>
+
+  <!-- ===================== how it works ===================== -->
+  <section class="read" id="cara-kerja">
+    <div class="head">
+      <h2>Dua model ML berantai, lalu satu rumus memilih suhu</h2>
+      <p>Keluaran langkah pertama menjadi masukan langkah kedua. Semua berjalan di browser perangkat ini. Gambar kamera tidak dikirim ke mana pun dan tidak disimpan.</p>
+    </div>
+    <div class="diagram" id="flow"></div>
+    <div class="cols">
+      <div><div class="step-no">1</div><h3>Model visi</h3><p>YOLO11n-pose menemukan tiap orang dan 17 titik tubuhnya. Bagian badan atas dipotong dan diberikan ke model pakaian (YOLO11n-cls yang dilatih ulang) yang membedakan lengan pendek, lengan panjang, dan jaket. Hasilnya diubah ke nilai clo, ukuran tebal pakaian dari standar ASHRAE 55: 0,57, 0,61, dan 0,96. Lengan menyilang dihitung sebagai tanda kedinginan.</p></div>
+      <div><div class="step-no">2</div><h3>Model kenyamanan</h3><p>LightGBM yang dilatih dari ASHRAE Global Thermal Comfort Database II. Masukannya suhu ruang, kelembapan, kecepatan udara, clo, aktivitas, dan suhu di luar. Keluarannya peluang tiap orang ingin lebih dingin, tetap, atau lebih hangat. Jenis kelamin dan umur sengaja tidak dipakai, karena kamera tidak boleh menebaknya.</p></div>
+      <div><div class="step-no">3</div><h3>Pemilih suhu</h3><p>Bukan ML. Untuk 24; 24,5; sampai 27 °C, dihitung rata-rata ketidaknyamanan semua orang, ditambah bobot untuk orang yang paling tidak nyaman, ditambah sedikit penalti untuk suhu dingin karena boros listrik. Skor terendah dipilih. Suhu AC hanya berubah kalau pilihan baru jelas lebih baik, dan naik atau turun bertahap.</p></div>
+    </div>
+  </section>
+
+  <!-- ===================== accuracy ===================== -->
+  <section class="read" id="akurasi">
+    <div class="head">
+      <h2 id="accHead">Model kenyamanan lebih tepat daripada rumus standar</h2>
+      <p>Diuji dengan cara yang jujur: data dibagi per gedung, jadi model selalu dinilai di gedung yang belum pernah dilihatnya. Semua angka dihasilkan oleh skrip pelatihan di repo.</p>
+    </div>
+    <div class="two">
+      <div>
+        <h3>Macro-F1, lima lipatan per gedung</h3>
+        <div class="chart" id="cvChart"></div>
+        <p class="small muted">Macro-F1 merata-ratakan ketepatan ketiga jawaban, sehingga tidak bisa dicurangi dengan selalu menebak "tetap" (52,9% jawaban). Garis tipis menunjukkan simpangan baku antarlipatan.</p>
+      </div>
+      <div>
+        <h3>Data uji terpisah, 25% gedung</h3>
+        <div class="scroll"><table id="holdTbl"></table></div>
+        <p class="small muted" id="calibTxt"></p>
+      </div>
+      <div>
+        <h3>Hari mendung terasa lebih dingin</h3>
+        <div class="chart" id="wiChart"></div>
+        <p class="small muted">Peluang "ingin lebih hangat" pada kelembapan 60%. Pada suhu ruang yang sama, suhu luar yang lebih rendah menaikkan peluang kedinginan. Jaket juga menaikkannya: orang memakai jaket <em>karena</em> sudah merasa dingin, jadi model membaca jaket sebagai tanda dingin, bukan sebagai penghangat.</p>
+      </div>
+      <div>
+        <h3>Model pakaian</h3>
+        <div class="scroll"><table id="clTbl"></table></div>
+        <p class="small muted" id="clTxt"></p>
+      </div>
+    </div>
+    <div style="margin-top:36px">
+      <h3 style="margin-bottom:10px">Yang belum bagus</h3>
+      <ul class="limits">
+        <li>Model pakaian dilatih dari foto pakaian tanpa orang. Pada orang sungguhan ia sering salah, misalnya jaket bulu di foto "halte bus" terbaca lengan pendek. Karena itu ada koreksi manual, dan langkah berikutnya adalah melatih ulang dengan foto webcam.</li>
+        <li>Macro-F1 0,46 berarti tebakan untuk satu orang sering meleset. Rasa panas-dingin memang subjektif. Keputusan suhu memakai peluang semua orang sekaligus, jadi kesalahan per orang sebagian saling menutupi.</li>
+        <li>Aturan lengan menyilang dan bobot di rumus pemilih suhu dipilih manual, belum dilatih dari data.</li>
+        <li>Di hari terik, menurut model, orang berbaju tipis lebih nyaman di 22 °C daripada di 24–27 °C. Rentang 24–27 °C (Permen ESDM 13/2012) menukar sedikit kenyamanan dengan hemat listrik.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================== in a building ===================== -->
+  <section class="read" id="di-gedung">
+    <div class="head">
+      <h2>Di gedung, kameranya seperti CCTV dan suhunya diatur server AC</h2>
+      <p>Demo ini memakai webcam yang menghadap orang dari depan. Untuk dipakai sungguhan di kelas, kantor, atau mal ber-AC central, ada tiga hal yang berubah.</p>
+    </div>
+    <div class="diagram" id="plan"></div>
+    <ol class="phases">
+      <li><b>Kamera di sudut</b><p>Satu kamera per ruangan dipasang di sudut atas, miring 30–45° ke bawah, seperti CCTV, supaya semua kursi terlihat. Model pose masih bisa membaca orang dari sudut ini, tapi tidak dari atas kepala lurus. Model pakaian perlu dilatih ulang dengan foto dari sudut CCTV.</p></li>
+      <li><b>Server AC</b><p>AC central dan VRF punya server atau central controller (BMS) yang menyimpan setpoint tiap ruangan. FairCool menulis setpoint ke sana lewat protokol gedung, Modbus TCP atau BACnet. Contoh kodenya ada di folder rencana penerapan.</p></li>
+      <li><b>Panel tetap jalan</b><p>Kalau seseorang mengubah suhu di panel dinding, FairCool berhenti mengatur ruangan itu selama 60 menit. Arah ubahannya dicatat sebagai suara "kedinginan" atau "kepanasan" dan dipakai untuk melatih ulang model kenyamanan khusus gedung itu.</p></li>
+      <li><b>Privasi</b><p>Gambar diproses di perangkat di ruangan itu dan langsung dibuang. Yang keluar hanya angka: jumlah orang, perkiraan tebal pakaian, dan setpoint. Tidak ada pengenalan wajah.</p></li>
+    </ol>
+  </section>
+
+  <footer>
+    <p>Proyek UAS Machine Learning, Universitas Bunda Mulia, 2026. <span id="team"></span></p>
+    <p>Data: ASHRAE Global Thermal Comfort Database II; clothing-dataset-small (Alexey Grigorev). Model pose: Ultralytics YOLO11n-pose. Foto contoh: COCO dan Ultralytics. Cuaca: Open-Meteo.</p>
+  </footer>
+</main>
+
+<script src="vendor/ort.wasm.min.js"></script>
+<script>
+(() => {
+"use strict";
+/* ---------------------------------------------------------------------------
+   Isi nama anggota kelompok di sini; tampil di bagian bawah halaman.        */
+const TEAM = [];
+/* ------------------------------------------------------------------------- */
+
+const $ = s => document.querySelector(s);
+const FC = window.FC = {};
+const CANDS = [24, 24.5, 25, 25.5, 26, 26.5, 27];
+const FAIR = 0.25, ENERGY = 0.15, HYST = 0.02;   // weights of the setpoint score
+const POSTURE = -0.5;                              // arms crossed: feels 0.5 C colder (hand-set)
+const STEP_MS = 8000;                              // demo: AC moves 0.5 C every 8 s (building: 15 min)
+const CLO = { lengan_pendek: 0.57, lengan_panjang: 0.61, luaran_jaket: 0.96 };
+const CLOTH = { lengan_pendek: "Lengan pendek", lengan_panjang: "Lengan panjang", luaran_jaket: "Jaket" };
+const FEEL = [{ cls: "hot", word: "kepanasan" }, { cls: "calm", word: "nyaman" }, { cls: "cold", word: "kedinginan" }];
+const st = FC.st = { model: null, ta: 22, tout: 31, rh: 62, vel: 0.1, met: 1.1, people: [], votes: { cold: 0, hot: 0 },
+  ac: 22, auto: true, lastMove: 0, engine: "loading", clsOrder: ["lengan_panjang", "lengan_pendek", "luaran_jaket"] };
+const fmt = (v, d = 1) => Number(v).toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = v => Math.round(v * 100) + "%";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+async function getJSON(p) { const r = await fetch(p); if (!r.ok) throw new Error(p + " " + r.status); return r.json(); }
+if (TEAM.length) $("#team").textContent = "Kelompok: " + TEAM.join(", ") + ".";
+
+/* ---------- Model kenyamanan: LightGBM trees exported to JSON ---------- */
+function comfort(x) {                 // x = [ta, rh, vel, clo, met, t_out] -> [P cooler, P same, P warmer]
+  const T = st.model.trees, s = [0, 0, 0];
+  for (let k = 0; k < T.length; k++) {
+    const n = T[k]; let i = 0;
+    while (n[i][0] !== -1) i = x[n[i][0]] <= n[i][1] ? n[i][2] : n[i][3];
+    s[k % 3] += n[i][4];
+  }
+  const m = Math.max(s[0], s[1], s[2]), q = st.model.prior;          // softmax, then undo class weighting
+  const e = s.map((v, k) => Math.exp(v - m) * q[k]), z = e[0] + e[1] + e[2];
+  return [e[0] / z, e[1] / z, e[2] / z];
+}
+FC.comfort = comfort;
+
+/* ---------- Pemilih suhu ---------- */
+function choose(people, current) {     // people: [{clo, offset}]
+  const rows = CANDS.map(s => {
+    let cool = 0, warm = 0, sum = 0, worst = 0;
+    for (const p of people) {
+      const pr = comfort([s + p.offset, st.rh, st.vel, p.clo, st.met, st.tout]);
+      const d = pr[0] + pr[2]; cool += pr[0]; warm += pr[2]; sum += d; if (d > worst) worst = d;
+    }
+    const n = Math.max(people.length, 1);
+    return { s, cool: cool / n, warm: warm / n, mean: sum / n, worst, score: sum / n + FAIR * worst + ENERGY * (27 - s) / 3 };
+  });
+  let best = rows[0];
+  for (const r of rows) if (r.score < best.score - 1e-9) best = r;
+  const cur = current == null ? null : rows.find(r => Math.abs(r.s - current) < 0.01);
+  if (cur && cur.score - best.score < HYST) best = cur;
+  if (!people.length) best = rows[rows.length - 1];
+  return { rows, best, empty: !people.length };
+}
+FC.choose = choose;
+const voteShift = () => Math.max(-1, Math.min(1, (st.votes.hot - st.votes.cold) / Math.max(st.people.length, 1)));
+const occupants = () => st.people.map(p => ({ clo: p.clo, offset: voteShift() + (p.arms ? POSTURE : 0) }));
+function feelOf(p) {
+  const pr = comfort([st.ta + voteShift() + (p.arms ? POSTURE : 0), st.rh, st.vel, p.clo, st.met, st.tout]);
+  let k = 0; for (let i = 1; i < 3; i++) if (pr[i] > pr[k]) k = i;
+  return { pr, k };
+}
+
+/* ---------- Model visi: ONNX Runtime Web ---------- */
+let poseSess = null, clothSess = null;
+const PS = 320, CS = 224;
+async function loadModel(name, opt) {
+  try {                                // GitHub Pages / local server: the .onnx file
+    const r = await fetch(`models/${name}.onnx`); if (!r.ok) throw new Error(r.status);
+    return await ort.InferenceSession.create(new Uint8Array(await r.arrayBuffer()), opt);
+  } catch (e) {                        // hosts that do not serve .onnx: the same bytes as base64 text
+    const txt = await (await fetch(`models/${name}.onnx.b64.txt`)).text(), bin = atob(txt.trim());
+    const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return ort.InferenceSession.create(u8, opt);
+  }
+}
+async function initVision() {
+  if (!window.ort) throw new Error("onnxruntime tidak termuat");
+  ort.env.wasm.wasmPaths = new URL("vendor/", location.href).href;
+  ort.env.wasm.numThreads = 1;
+  const opt = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("waktu habis")), 30000));
+  [poseSess, clothSess] = await Promise.race([Promise.all([loadModel("m2_pose", opt), loadModel("m2_clothing", opt)]), timeout]);
+}
+const work = document.createElement("canvas"), wctx = work.getContext("2d", { willReadFrequently: true });
+function toTensor(size) {
+  const d = wctx.getImageData(0, 0, size, size).data, n = size * size, a = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) { a[i] = d[4 * i] / 255; a[i + n] = d[4 * i + 1] / 255; a[i + 2 * n] = d[4 * i + 2] / 255; }
+  return new ort.Tensor("float32", a, [1, 3, size, size]);
+}
+function iou(a, b) {
+  const x1 = Math.max(a[0], b[0]), y1 = Math.max(a[1], b[1]), x2 = Math.min(a[2], b[2]), y2 = Math.min(a[3], b[3]);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1), u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+  return u > 0 ? inter / u : 0;
+}
+async function detectPeople(src, W, H) {
+  work.width = PS; work.height = PS;
+  const r = Math.min(PS / W, PS / H), nw = Math.round(W * r), nh = Math.round(H * r), px = Math.floor((PS - nw) / 2), py = Math.floor((PS - nh) / 2);
+  wctx.fillStyle = "rgb(114,114,114)"; wctx.fillRect(0, 0, PS, PS); wctx.drawImage(src, 0, 0, W, H, px, py, nw, nh);
+  const out = (await poseSess.run({ images: toTensor(PS) })).output0, o = out.data, N = out.dims[2], c = [];
+  for (let i = 0; i < N; i++) {
+    const sc = o[4 * N + i]; if (sc <= 0.35) continue;
+    const cx = o[i], cy = o[N + i], w = o[2 * N + i], h = o[3 * N + i], kp = [];
+    for (let k = 0; k < 17; k++) kp.push([(o[(5 + 3 * k) * N + i] - px) / r, (o[(6 + 3 * k) * N + i] - py) / r, o[(7 + 3 * k) * N + i]]);
+    c.push({ score: sc, box: [(cx - w / 2 - px) / r, (cy - h / 2 - py) / r, (cx + w / 2 - px) / r, (cy + h / 2 - py) / r], keypoints: kp });
+  }
+  c.sort((a, b) => b.score - a.score);
+  const keep = []; for (const p of c) if (keep.every(q => iou(p.box, q.box) < 0.5)) keep.push(p);
+  return keep;
+}
+function upperBody(box, kp, W, H) {
+  const [x1, y1, x2, y2] = box, h = y2 - y1;
+  let t = y1, b = y1 + 0.6 * h;
+  if (kp[5][2] > 0.5 && kp[6][2] > 0.5) t = Math.min(kp[5][1], kp[6][1]) - 0.1 * h;
+  if (kp[11][2] > 0.5 && kp[12][2] > 0.5) b = Math.max(kp[11][1], kp[12][1]) + 0.05 * h;
+  return [Math.round(Math.max(0, x1)), Math.round(Math.max(0, t)), Math.round(Math.min(W, x2)), Math.round(Math.min(H, Math.max(b, t + 0.3 * h)))];
+}
+async function classifyClothing(src, crop) {
+  const [x1, y1, x2, y2] = crop, w = x2 - x1, h = y2 - y1, m = Math.min(w, h);
+  work.width = CS; work.height = CS; wctx.drawImage(src, x1 + (w - m) / 2, y1 + (h - m) / 2, m, m, 0, 0, CS, CS);
+  const out = await clothSess.run({ [clothSess.inputNames[0]]: toTensor(CS) }), p = out[clothSess.outputNames[0]].data, probs = {};
+  st.clsOrder.forEach((c, i) => probs[c] = p[i]);
+  return probs;
+}
+function armsCrossed(kp) {             // same rule as 03_model/model_visi/pipeline_ref.py
+  if ([5, 6, 9, 10].some(i => kp[i][2] < 0.4)) return false;
+  const mid = (kp[5][0] + kp[6][0]) / 2, sw = Math.abs(kp[5][0] - kp[6][0]); if (sw < 5) return false;
+  const shY = (kp[5][1] + kp[6][1]) / 2, hipY = Math.min(kp[11][2], kp[12][2]) > 0.4 ? (kp[11][1] + kp[12][1]) / 2 : shY + 1.6 * sw;
+  const side = Math.sign(kp[5][0] - mid);
+  return Math.sign(kp[9][0] - mid) === -side && Math.sign(kp[10][0] - mid) === side && [9, 10].every(i => kp[i][1] > shY && kp[i][1] < hipY);
+}
+async function analyse(src, W, H) {
+  const found = await detectPeople(src, W, H), people = [];
+  for (const f of found) people.push({ ...f, probs: await classifyClothing(src, upperBody(f.box, f.keypoints, W, H)), arms_crossed: armsCrossed(f.keypoints) });
+  return people;
+}
+FC.analyse = analyse;
+
+function setPeople(list) {
+  const prev = st.people;
+  list = list.slice().sort((a, b) => (a.box[0] + a.box[2]) - (b.box[0] + b.box[2]));     // left to right
+  st.people = list.map((p, i) => {
+    const label = Object.keys(p.probs).reduce((a, b) => p.probs[a] >= p.probs[b] ? a : b);
+    const expected = Object.entries(p.probs).reduce((s, [c, v]) => s + CLO[c] * v, 0);
+    const fix = prev[i] && prev[i].fix && list.length === prev.length ? prev[i].fix : null;
+    return { box: p.box, kp: p.keypoints, probs: p.probs, label, fix, clo: fix ? CLO[fix] : expected, arms: !!p.arms_crossed };
+  });
+  update();
+}
+
+/* ---------- drawing the camera picture ---------- */
+const stage = $("#stage"), g = stage.getContext("2d");
+const BONES = [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12]];
+const TAG_FEEL = ["#ffb27a", "#d4dbd6", "#8cc0ff"];        // on the dark tag, same in both themes
+const LINE_FEEL = ["#e07a2e", "#c9d1cb", "#3d86d8"];
+let frame = null, video = null;
+function render() {
+  requestAnimationFrame(render);
+  const src = video || frame; if (!src) return;
+  const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height; if (!W || !H) return;
+  if (stage.width !== W || stage.height !== H) { stage.width = W; stage.height = H; }
+  g.drawImage(src, 0, 0, W, H);
+  if (!st.model) return;
+  const u = Math.max(W, H) / 640, placed = [];
+  st.people.forEach((p, i) => {
+    const { pr, k } = feelOf(p), [x1, y1, x2, y2] = p.box, bw = x2 - x1, bh = y2 - y1, L = Math.min(bw, bh) * 0.16;
+    g.strokeStyle = LINE_FEEL[k]; g.lineWidth = 3 * u; g.lineCap = "square";
+    g.beginPath();
+    g.moveTo(x1, y1 + L); g.lineTo(x1, y1); g.lineTo(x1 + L, y1);
+    g.moveTo(x2 - L, y1); g.lineTo(x2, y1); g.lineTo(x2, y1 + L);
+    g.moveTo(x1, y2 - L); g.lineTo(x1, y2); g.lineTo(x1 + L, y2);
+    g.moveTo(x2 - L, y2); g.lineTo(x2, y2); g.lineTo(x2, y2 - L);
+    g.stroke();
+    g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 1.5 * u;
+    for (const [a, b] of BONES) if (p.kp[a][2] > 0.4 && p.kp[b][2] > 0.4) { g.beginPath(); g.moveTo(p.kp[a][0], p.kp[a][1]); g.lineTo(p.kp[b][0], p.kp[b][1]); g.stroke(); }
+    const l1 = `${i + 1}  ${CLOTH[p.fix || p.label]}${p.arms ? ", lengan menyilang" : ""}`, l2 = `${FEEL[k].word} ${pct(pr[k])}`;
+    g.font = `600 ${12 * u}px "Public Sans", system-ui, sans-serif`; const w1 = g.measureText(l1).width;
+    g.font = `700 ${15 * u}px "Public Sans", system-ui, sans-serif`; const w2 = g.measureText(l2).width;
+    const tw = Math.max(w1, w2) + 16 * u, th = 42 * u, tx = Math.min(Math.max(2, x1), W - tw - 2);
+    let ty = y1 - th - 6 * u; if (ty < 2) ty = y1 + 6 * u;
+    for (let n = 0; n < 6 && placed.some(r => tx < r[0] + r[2] && tx + tw > r[0] && ty < r[1] + r[3] && ty + th > r[1]); n++) ty += th + 4 * u;
+    placed.push([tx, ty, tw, th]);
+    g.fillStyle = "rgba(14,18,16,.86)"; g.fillRect(tx, ty, tw, th);
+    g.fillStyle = "#f3f4f1"; g.font = `600 ${12 * u}px "Public Sans", system-ui, sans-serif`; g.fillText(l1, tx + 8 * u, ty + 16 * u);
+    g.fillStyle = TAG_FEEL[k]; g.font = `700 ${15 * u}px "Public Sans", system-ui, sans-serif`; g.fillText(l2, tx + 8 * u, ty + 34 * u);
+  });
+}
+requestAnimationFrame(render);
+
+/* ---------- the decision column ---------- */
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; parent.appendChild(e); return e; }
+function svg(w, h, label) { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", `0 0 ${w} ${h}`); s.setAttribute("role", "img"); s.setAttribute("aria-label", label); return s; }
+function drawStrip(d) {
+  const W = 380, H = 150, base = 112, top0 = 14, colW = W / CANDS.length, s = svg(W, H, "Perkiraan orang yang tidak nyaman di tiap pilihan suhu");
+  const Y = v => base - v * (base - top0);
+  el("line", { x1: 0, x2: W, y1: base, y2: base, stroke: "var(--rule)" }, s);
+  d.rows.forEach((r, i) => {
+    const cx = i * colW + colW / 2, bw = colW * 0.46, chosen = r === d.best;
+    el("rect", { x: cx - bw / 2, y: Y(r.warm), width: bw, height: base - Y(r.warm), fill: "var(--cold)", "fill-opacity": chosen ? 1 : .55 }, s);
+    el("rect", { x: cx - bw / 2, y: Y(r.warm + r.cool), width: bw, height: Y(r.warm) - Y(r.warm + r.cool), fill: "var(--hot)", "fill-opacity": chosen ? 1 : .55 }, s);
+    const t = el("text", { x: cx, y: base + 18, "text-anchor": "middle", style: chosen ? "fill:var(--ink);font-weight:700" : "" }, s, fmt(r.s));
+    if (chosen) { el("text", { x: cx, y: Y(r.warm + r.cool) - 6, "text-anchor": "middle", style: "fill:var(--ink);font-weight:600" }, s, pct(r.mean)); el("line", { x1: cx - colW / 2 + 4, x2: cx + colW / 2 - 4, y1: base + 26, y2: base + 26, stroke: "var(--ink)", "stroke-width": 2 }, s); }
+    t.setAttribute("class", "num");
+  });
+  el("text", { x: 0, y: H - 2 }, s, "pilihan suhu AC (°C), tinggi batang = perkiraan yang tidak nyaman");
+  $("#strip").replaceChildren(s);
+}
+let shownTemp = null, tempAnim = 0;
+function showTemp(v) {
+  if (shownTemp == null || matchMedia("(prefers-reduced-motion: reduce)").matches) { shownTemp = v; $("#recoTemp").innerHTML = `${fmt(v)}<span>°C</span>`; return; }
+  const from = shownTemp, t0 = performance.now(); cancelAnimationFrame(tempAnim);
+  const step = t => { const k = Math.min(1, (t - t0) / 420), e = 1 - Math.pow(1 - k, 3), x = from + (v - from) * e;
+    $("#recoTemp").innerHTML = `${fmt(Math.round(x * 10) / 10)}<span>°C</span>`; if (k < 1) tempAnim = requestAnimationFrame(step); else shownTemp = v; };
+  tempAnim = requestAnimationFrame(step);
+}
+function update() {
+  $("#outTa").textContent = fmt(st.ta) + " °C"; $("#outTo").textContent = fmt(st.tout) + " °C"; $("#outRh").textContent = Math.round(st.rh) + "%";
+  $("#nCold").textContent = st.votes.cold; $("#nHot").textContent = st.votes.hot;
+  if (!st.model) return;
+  const d = choose(occupants(), st.ac); st.decision = d;
+  showTemp(d.best.s);
+  const n = st.people.length, feels = st.people.map(feelOf), cold = feels.filter(f => f.k === 2).length, hot = feels.filter(f => f.k === 0).length;
+  const jackets = st.people.filter(p => (p.fix || p.label) === "luaran_jaket").length;
+  let why;
+  if (d.empty) why = "Tidak ada orang terlihat. Suhu paling hemat dipilih.";
+  else {
+    why = `${n} orang. Di suhu ruang sekarang (${fmt(st.ta)} °C), ${cold ? `${cold} orang tampak kedinginan` : "belum ada yang tampak kedinginan"}${hot ? ` dan ${hot} orang tampak kepanasan` : ""}.`;
+    if (jackets) why += ` ${jackets} orang berjaket.`;
+    if (st.tout <= 27) why += ` Di luar sejuk (${fmt(st.tout)} °C), jadi ruangan terasa lebih dingin.`;
+    why += ` Di ${fmt(d.best.s)} °C, perkiraan yang tidak nyaman ${pct(d.best.mean)}.`;
+    if (d.best.s === 24 && d.rows[0].cool > d.rows[0].warm) why += " 24 °C adalah batas terendah yang diizinkan (Permen ESDM 13/2012).";
+  }
+  $("#recoWhy").textContent = why;
+  drawStrip(d);
+  const ul = $("#people"); ul.replaceChildren();
+  st.people.forEach((p, i) => {
+    const f = feels[i], li = document.createElement("li");
+    const opts = Object.keys(CLO).map(c => `<option value="${c}"${(p.fix || p.label) === c ? " selected" : ""}>${CLOTH[c]}${!p.fix && c === p.label ? ` (${pct(p.probs[c])})` : ""}</option>`).join("");
+    li.innerHTML = `<span class="num muted">${i + 1}</span><select id="cl${i}" aria-label="Pakaian orang ${i + 1}">${opts}</select><span class="feel ${FEEL[f.k].cls}">${FEEL[f.k].word} ${pct(f.pr[f.k])}</span>`;
+    li.querySelector("select").addEventListener("change", e => { p.fix = e.target.value; p.clo = CLO[p.fix]; update(); });
+    ul.appendChild(li);
+  });
+  if (!n) ul.innerHTML = `<li><span></span><span class="muted">Belum ada orang terlihat.</span><span></span></li>`;
+  $("#stCount").innerHTML = `<b class="num">${n}</b> orang`;
+  drawAC();
+}
+FC.update = update;
+
+/* ---------- the simulated AC ---------- */
+function drawAC() {
+  $("#acNow").textContent = fmt(st.ac) + "°";
+  const target = st.decision ? st.decision.best.s : st.ac;
+  $("#acMsg").textContent = !st.auto ? "Diatur manual. FairCool hanya memberi saran."
+    : Math.abs(target - st.ac) < 0.05 ? "Sudah di suhu yang disarankan."
+    : `Menuju ${fmt(target)} °C, ${target > st.ac ? "naik" : "turun"} 0,5 °C tiap 8 detik. Di gedung sungguhan: tiap 15 menit.`;
+}
+function acTick() {
+  if (!st.auto || !st.decision || Date.now() - st.lastMove < STEP_MS) return;
+  const target = st.decision.best.s; if (Math.abs(target - st.ac) < 0.05) return;
+  const prev = st.ac; st.ac = Math.round((st.ac + (target > st.ac ? 0.5 : -0.5)) * 2) / 2; st.lastMove = Date.now();
+  beep(); if (Math.abs(target - st.ac) < 0.05) say(`Suhu AC ${st.ac > prev ? "dinaikkan" : "diturunkan"} ke ${fmt(st.ac)} derajat.`, true);
+  update();
+}
+setInterval(acTick, 1000);
+
+/* ---------- voice ---------- */
+const voice = { on: false, last: 0, key: null, since: 0, said: null, ctx: null };
+function say(text, force) {
+  if (!voice.on || !("speechSynthesis" in window)) return;
+  const now = Date.now(); if (!force && now - voice.last < 5000) return;
+  voice.last = now; speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = "id-ID"; u.rate = 1.02;
+  const v = speechSynthesis.getVoices().find(x => (x.lang || "").toLowerCase().startsWith("id")); if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+function beep() {
+  if (!voice.on || !voice.ctx) return;
+  const c = voice.ctx, t0 = c.currentTime, o = c.createOscillator(), a = c.createGain();
+  o.frequency.value = 1900; a.gain.setValueAtTime(0.0001, t0); a.gain.exponentialRampToValueAtTime(0.15, t0 + 0.01); a.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+  o.connect(a).connect(c.destination); o.start(t0); o.stop(t0 + 0.14);
+}
+setInterval(() => {                    // announce once the picture has been stable for 1.5 s
+  if (!voice.on || !st.model) return;
+  const feels = st.people.map(feelOf), n = feels.length, cold = feels.filter(f => f.k === 2).length, hot = feels.filter(f => f.k === 0).length;
+  const key = `${n}|${cold}|${hot}`, now = Date.now();
+  if (key !== voice.key) { voice.key = key; voice.since = now; return; }
+  if (now - voice.since < 1500 || key === voice.said) return;
+  voice.said = key;
+  if (!n) return say("Tidak ada orang terlihat.");
+  say(`${n} orang terlihat.${cold ? ` ${cold} kemungkinan kedinginan.` : ""}${hot ? ` ${hot} kemungkinan kepanasan.` : ""}${!cold && !hot ? " Semua kemungkinan nyaman." : ""}`);
+}, 1000);
+$("#btnSound").addEventListener("click", e => {
+  voice.on = !voice.on; e.currentTarget.setAttribute("aria-pressed", String(voice.on)); e.currentTarget.textContent = voice.on ? "Suara nyala" : "Suara mati";
+  if (voice.on) { try { voice.ctx = voice.ctx || new (window.AudioContext || window.webkitAudioContext)(); voice.ctx.resume(); } catch (_) {} voice.said = null; beep(); say("Suara aktif.", true); }
+  else if ("speechSynthesis" in window) speechSynthesis.cancel();
+});
+
+/* ---------- sources: sample photos, upload, camera ---------- */
+const SAMPLES = [{ f: "ruang_makan.jpg", alt: "Tiga orang di dalam ruangan" }, { f: "halte_bus.jpg", alt: "Orang berjaket di halte bus" }, { f: "payung.jpg", alt: "Orang berpakaian tipis memegang payung" }];
+let precomputed = {}, stream = null, timer = null, busy = false, facing = "user";
+const loadImage = url => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+function note(text) { $("#note").hidden = !text; $("#note").textContent = text || ""; }
+async function showImage(im, name) {
+  stopCam(); frame = im; note("");
+  if (st.engine === "onnx") { try { setPeople(await analyse(im, im.naturalWidth, im.naturalHeight)); return; } catch (e) { setEngine("fallback", e.message); } }
+  if (precomputed[name]) setPeople(precomputed[name]);
+  else { setPeople([]); note("Model visi belum bisa berjalan di sini, jadi foto unggahan tidak dianalisis. Pilih foto contoh, atau buka halaman ini di Chrome lewat link GitHub Pages."); }
+}
+SAMPLES.forEach((s, i) => {
+  const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-pressed", i === 0 ? "true" : "false"); b.title = s.alt;
+  b.innerHTML = `<img src="samples/${s.f}" alt="${s.alt}">`;
+  b.addEventListener("click", async () => { document.querySelectorAll(".samples button").forEach(x => x.setAttribute("aria-pressed", "false")); b.setAttribute("aria-pressed", "true"); showImage(await loadImage("samples/" + s.f), s.f); });
+  $("#samples").appendChild(b);
+});
+$("#fileIn").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  document.querySelectorAll(".samples button").forEach(x => x.setAttribute("aria-pressed", "false"));
+  showImage(await loadImage(URL.createObjectURL(f)), f.name);
+});
+function stopCam() {
+  if (!stream) return;
+  if (video && video.videoWidth) { const c = document.createElement("canvas"); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext("2d").drawImage(video, 0, 0); frame = c; }
+  stream.getTracks().forEach(t => t.stop()); stream = null; video = null; clearInterval(timer);
+  $("#btnCam").textContent = "Pakai kamera"; $("#btnFlip").hidden = true;
+}
+async function startCam() {
+  if (st.engine !== "onnx") { note("Model visi belum siap di halaman ini. Tunggu sebentar, atau buka lewat link GitHub Pages di Chrome."); return; }
+  try {
+    stopCam();
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+    const v = document.createElement("video"); v.srcObject = stream; v.muted = true; v.playsInline = true; await v.play(); video = v;
+    $("#btnCam").textContent = "Matikan kamera"; note("");
+    document.querySelectorAll(".samples button").forEach(x => x.setAttribute("aria-pressed", "false"));
+    try { const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); $("#btnFlip").hidden = cams.length < 2; } catch (_) {}
+    const shot = document.createElement("canvas");
+    const tick = async () => {
+      if (busy || !stream) return; busy = true;
+      shot.width = v.videoWidth; shot.height = v.videoHeight; shot.getContext("2d").drawImage(v, 0, 0);
+      const t0 = performance.now();
+      try { setPeople(await analyse(shot, shot.width, shot.height)); $("#stEngine").innerHTML = `Model berjalan di perangkat ini, <b class="num">${fmt((performance.now() - t0) / 1000, 1)} dtk</b> per analisis`; } finally { busy = false; }
+    };
+    timer = setInterval(tick, 1200); tick();
+  } catch (e) {
+    stream = null;
+    note(e.name === "NotAllowedError" ? "Izin kamera ditolak. Izinkan kamera di pengaturan browser, lalu coba lagi." : `Kamera tidak bisa dibuka (${e.name}). Kamera hanya jalan di halaman https atau localhost, misalnya lewat link GitHub Pages.`);
+  }
+}
+$("#btnCam").addEventListener("click", () => stream ? stopCam() : startCam());
+$("#btnFlip").addEventListener("click", () => { facing = facing === "user" ? "environment" : "user"; startCam(); });
+
+/* ---------- controls ---------- */
+const bind = (id, key) => $(id).addEventListener("input", e => { st[key] = parseFloat(e.target.value); update(); });
+bind("#inTa", "ta"); bind("#inTo", "tout"); bind("#inRh", "rh");
+$("#vCold").addEventListener("click", () => { st.votes.cold++; update(); });
+$("#vHot").addEventListener("click", () => { st.votes.hot++; update(); });
+$("#btnAuto").addEventListener("click", e => { st.auto = !st.auto; e.currentTarget.setAttribute("aria-pressed", String(st.auto)); e.currentTarget.textContent = st.auto ? "Atur otomatis" : "Atur otomatis (mati)"; drawAC(); });
+$("#btnWeather").addEventListener("click", async () => {
+  $("#weatherMsg").textContent = "mengambil…";
+  try {
+    const j = await getJSON("https://api.open-meteo.com/v1/forecast?latitude=-6.2&longitude=106.85&current=temperature_2m");
+    st.tout = Math.round(j.current.temperature_2m * 2) / 2; $("#inTo").value = st.tout; $("#weatherMsg").textContent = `Open-Meteo, ${j.current.time.slice(11)}`; update();
+  } catch (e) { $("#weatherMsg").textContent = "tidak bisa diambil di sini, geser manual"; }
+});
+const bench = $("#bench");
+function present(on) { bench.classList.toggle("present", on); $("#btnExit").hidden = !on; document.body.style.overflow = on ? "hidden" : ""; }
+$("#btnFull").addEventListener("click", async () => { try { await bench.requestFullscreen(); } catch (_) { present(true); } });
+$("#btnExit").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); present(false); });
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) present(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && bench.classList.contains("present")) present(false); });
+function setEngine(mode, why) {
+  st.engine = mode;
+  $("#stEngine").textContent = mode === "onnx" ? "Model berjalan di perangkat ini" : "Hasil contoh dihitung sebelumnya (model visi tidak berjalan di halaman ini)";
+  if (why) console.warn("vision:", why);
+}
+
+/* ---------- reading sections ---------- */
+function bars(host, items, max, label) {
+  const W = 520, rowH = 40, left = 150, s = svg(W, items.length * rowH + 8, label), X = v => left + v / max * (W - left - 70);
+  items.forEach((it, i) => {
+    const y = i * rowH + 8;
+    el("text", { x: 0, y: y + 18, style: it.mine ? "fill:var(--ink);font-weight:600" : "" }, s, it.label);
+    el("rect", { x: left, y: y + 4, width: Math.max(1, X(it.v) - left), height: 20, fill: it.mine ? "var(--ink)" : "var(--calm)", "fill-opacity": it.mine ? 1 : .45 }, s);
+    if (it.err) el("line", { x1: X(it.v - it.err), x2: X(it.v + it.err), y1: y + 14, y2: y + 14, stroke: it.mine ? "var(--paper)" : "var(--ink)", "stroke-width": 1.5 }, s);
+    el("text", { x: X(it.v + (it.err || 0)) + 8, y: y + 19, class: "val" }, s, fmt(it.v, 3));
+  });
+  host.replaceChildren(s);
+}
+function whatIf(host, m) {
+  const W = 540, H = 250, l = 40, r = 150, t = 10, b = 34, s = svg(W, H, "Peluang ingin lebih hangat menurut suhu ruang");
+  const xs = m.whatif_grid_ta, X = v => l + (v - xs[0]) / (xs.at(-1) - xs[0]) * (W - l - r), Y = v => H - b - v / 0.6 * (H - t - b);
+  [0, 0.2, 0.4, 0.6].forEach(v => { el("line", { x1: l, x2: W - r, y1: Y(v), y2: Y(v), stroke: "var(--rule)" }, s); el("text", { x: l - 6, y: Y(v) + 4, "text-anchor": "end" }, s, pct(v)); });
+  [20, 22, 24, 26, 28].forEach(v => el("text", { x: X(v), y: H - b + 18, "text-anchor": "middle" }, s, v + " °C"));
+  const look = { "kaos, luar 32 C": ["var(--calm)", "", "kaos, luar 32 °C"], "kaos, luar 25 C (mendung)": ["var(--cold)", "", "kaos, mendung 25 °C"],
+                 "jaket, luar 32 C": ["var(--calm)", "5 4", "jaket, luar 32 °C"], "jaket, luar 25 C (mendung)": ["var(--cold)", "5 4", "jaket, mendung 25 °C"] };
+  const ends = [];
+  Object.entries(m.whatif_curves).forEach(([k, c]) => {
+    const [col, dash, name] = look[k] || ["var(--muted)", "", k];
+    el("path", { d: c.warmer.map((v, i) => (i ? "L" : "M") + X(xs[i]).toFixed(1) + " " + Y(Math.min(v, .6)).toFixed(1)).join(" "), fill: "none", stroke: col, "stroke-width": 2.2, "stroke-dasharray": dash }, s);
+    ends.push([Y(Math.min(c.warmer.at(-1), .6)), name, col]);
+  });
+  ends.sort((a, b) => a[0] - b[0]); let lastY = -99;
+  ends.forEach(([y, name, col]) => { const yy = Math.max(y + 4, lastY + 14); lastY = yy; el("text", { x: W - r + 6, y: yy, style: `fill:${col};font-weight:600` }, s, name); });
+  host.replaceChildren(s);
+}
+function flowDiagram() {
+  const s = svg(900, 170, "Kamera ke model visi, ke model kenyamanan, ke pemilih suhu, ke AC");
+  const boxes = [[0, "Kamera", "gambar, tidak disimpan"], [180, "Model visi", "orang, pakaian, postur"], [380, "Model kenyamanan", "peluang tiap orang"], [600, "Pemilih suhu", "24–27 °C, paling adil"], [790, "AC", "setpoint"]];
+  const ws = [140, 170, 190, 160, 110];
+  boxes.forEach(([x, name, sub], i) => {
+    const w = ws[i], ink = i === 3;
+    el("rect", { x: x + 1, y: 50, width: w - 2, height: 70, fill: ink ? "var(--ink)" : "none", stroke: "var(--ink)", "stroke-width": 1.5 }, s);
+    el("text", { x: x + 14, y: 80, style: `font-weight:700;font-size:16px;fill:${ink ? "var(--paper)" : "var(--ink)"}` }, s, name);
+    el("text", { x: x + 14, y: 102, style: `font-size:12.5px;fill:${ink ? "var(--paper)" : "var(--muted)"}` }, s, sub);
+    if (i < boxes.length - 1) { const x2 = boxes[i + 1][0]; el("line", { x1: x + w, x2: x2 - 8, y1: 85, y2: 85, stroke: "var(--ink)", "stroke-width": 1.5 }, s); el("path", { d: `M${x2 - 9} 80 L${x2 - 1} 85 L${x2 - 9} 90 z`, fill: "var(--ink)" }, s); }
+  });
+  el("text", { x: 180, y: 30, style: "font-size:12.5px;fill:var(--muted)" }, s, "langkah 1 dan 2 adalah ML; langkah 3 rumus skor");
+  el("text", { x: 0, y: 150, style: "font-size:12.5px;fill:var(--muted)" }, s, "+ suhu ruang, kelembapan, suhu luar masuk ke model kenyamanan");
+  $("#flow").replaceChildren(s);
+}
+function planDiagram() {
+  const s = svg(900, 270, "Kamera di sudut ruangan mengirim angka ke FairCool, FairCool menulis setpoint ke server AC gedung");
+  const T = (x, y, txt, st) => el("text", { x, y, style: st || "font-size:12.5px;fill:var(--muted)" }, s, txt);
+  el("rect", { x: 1, y: 30, width: 470, height: 220, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5 }, s);
+  T(40, 22, "Ruang kelas (denah dari atas)", "font-weight:700;font-size:14px;fill:var(--ink)");
+  el("path", { d: "M12 40 L330 246 L12 246 Z", fill: "var(--cold)", "fill-opacity": .09 }, s);
+  el("rect", { x: 4, y: 34, width: 16, height: 12, fill: "var(--ink)" }, s);
+  T(28, 62, "kamera di sudut atas, miring 30–45°");
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 6; c++) el("rect", { x: 140 + c * 52, y: 120 + r * 40, width: 30, height: 16, fill: "var(--calm)", "fill-opacity": .5 }, s);
+  T(140, 108, "kursi penghuni");
+  el("rect", { x: 462, y: 70, width: 8, height: 26, fill: "var(--ink)" }, s);
+  T(454, 88, "panel dinding").setAttribute("text-anchor", "end");
+  el("rect", { x: 590, y: 40, width: 220, height: 70, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5 }, s);
+  T(604, 70, "Server AC gedung", "font-weight:700;font-size:15px;fill:var(--ink)");
+  T(604, 92, "BMS / central controller VRF");
+  el("rect", { x: 590, y: 170, width: 220, height: 70, fill: "var(--ink)" }, s);
+  T(604, 200, "FairCool", "font-weight:700;font-size:15px;fill:var(--paper)");
+  T(604, 222, "komputer kecil di ruangan", "font-size:12.5px;fill:var(--paper)");
+  const arrow = (x1, y1, x2, y2, dash) => { el("line", { x1, y1, x2, y2, stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": dash || "" }, s);
+    const a = Math.atan2(y2 - y1, x2 - x1), h = 8; el("path", { d: `M${x2} ${y2} L${x2 - h * Math.cos(a - .45)} ${y2 - h * Math.sin(a - .45)} L${x2 - h * Math.cos(a + .45)} ${y2 - h * Math.sin(a + .45)} z`, fill: "var(--ink)" }, s); };
+  arrow(471, 205, 588, 205, "4 4"); T(480, 196, "angka dari kamera");
+  arrow(700, 170, 700, 112); T(708, 146, "tulis setpoint");
+  arrow(590, 82, 472, 82); T(498, 74, "AC + panel");
+  T(824, 70, "Modbus TCP"); T(824, 88, "atau BACnet");
+  $("#plan").replaceChildren(s);
+}
+function renderReading(m, cm) {
+  const cv = m.cv_macro_f1_5fold;
+  bars($("#cvChart"), [{ label: "Tebak kelas terbanyak", v: cv.majority.mean, err: cv.majority.std }, { label: "Rumus PMV (ASHRAE 55)", v: cv.pmv.mean, err: cv.pmv.std },
+    { label: "Model kenyamanan", v: cv.m1.mean, err: cv.m1.std, mine: true }], 0.6, "Macro-F1 tiga metode");
+  const h = m.holdout, rows = [["Tebak kelas terbanyak", h.majority], ["Rumus PMV", h.pmv], ["Model, baris yang sama dengan PMV", h.m1_same_rows_as_pmv, 1], ["Rumus PMV, kota tropis", h.pmv_tropical], ["Model, kota tropis", h.m1_tropical, 1]];
+  $("#holdTbl").innerHTML = `<tr><th>Metode</th><th>Akurasi</th><th>Macro-F1</th><th>Jawaban</th></tr>` +
+    rows.map(([n, r, mine]) => `<tr${mine ? ' class="mine"' : ""}><td>${n}</td><td>${fmt(r.accuracy, 3)}</td><td>${fmt(r.macro_f1, 3)}</td><td>${r.n.toLocaleString("id-ID")}</td></tr>`).join("");
+  const cb = m.calibration_holdout;
+  if (cb) $("#calibTxt").textContent = `Data: ${m.rows.toLocaleString("id-ID")} jawaban dari ${m.buildings} gedung ber-AC. Kota tropis: Jakarta, Bandung, Kuala Lumpur, Singapura, Bangkok, dan lima kota lain. Peluang dikalibrasi ulang dengan proporsi jawaban (log-loss ${fmt(cb.logloss_raw, 3)} menjadi ${fmt(cb.logloss_prior_corrected, 3)}) karena pemilih suhu butuh peluang yang jujur.`;
+  whatIf($("#wiChart"), m);
+  if (cm) {
+    const order = ["lengan_pendek", "lengan_panjang", "luaran_jaket"];
+    $("#clTbl").innerHTML = `<tr><th>Kelas</th><th>clo</th><th>Presisi</th><th>Recall</th><th>Foto uji</th></tr>` +
+      order.map(c => { const r = cm.per_class[c]; return `<tr><td>${CLOTH[c]}</td><td>${fmt(CLO[c], 2)}</td><td>${fmt(r.precision, 3)}</td><td>${fmt(r.recall, 3)}</td><td>${r.n}</td></tr>`; }).join("");
+    $("#clTxt").textContent = `Akurasi ${fmt(cm.accuracy, 3)} pada ${cm.test_images} foto uji dari clothing-dataset-small. Angka ini dari foto pakaian, bukan dari webcam.`;
+  }
+  $("#accHead").textContent = `Model kenyamanan mencapai macro-F1 ${fmt(cv.m1.mean, 2)}, rumus standar ${fmt(cv.pmv.mean, 2)}`;
+}
+
+/* ---------- start ---------- */
+FC.ready = (async () => {
+  flowDiagram(); planDiagram(); update();
+  const [model, metrics, cm, pre] = await Promise.all([getJSON("models/m1_model.json"), getJSON("models/metrics.json"),
+    getJSON("models/clothing_metrics.json").catch(() => null), getJSON("models/sample_results.json").catch(() => [])]);
+  st.model = model; if (cm && cm.class_order) st.clsOrder = cm.class_order;
+  pre.forEach(r => precomputed[r.image] = r.people);
+  renderReading(metrics, cm);
+  setEngine("fallback");
+  frame = await loadImage("samples/" + SAMPLES[0].f);
+  setPeople(precomputed[SAMPLES[0].f] || []);
+  try { await initVision(); setEngine("onnx"); if (!stream) { const sel = document.querySelector('.samples button[aria-pressed="true"]'); if (sel) sel.click(); } }
+  catch (e) { setEngine("fallback", e.message); }
+})();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", update);
+})();
+</script>
+</body>
+</html>
