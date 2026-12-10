@@ -233,7 +233,7 @@ footer p + p { margin-top: 6px }
     </div>
     <div class="diagram" id="flow"></div>
     <div class="cols">
-      <div><div class="step-no">1</div><h3>Model visi</h3><p>YOLO11n-pose menemukan tiap orang dan 17 titik tubuhnya. Bagian badan atas dipotong dan diberikan ke model pakaian (YOLO11n-cls yang dilatih ulang) yang membedakan lengan pendek, lengan panjang, dan jaket. Hasilnya diubah ke nilai clo, ukuran tebal pakaian dari standar ASHRAE 55: 0,57, 0,61, dan 0,96. Lengan menyilang dihitung sebagai tanda kedinginan.</p></div>
+      <div><div class="step-no">1</div><h3>Model visi</h3><p>YOLO11n-pose menemukan tiap orang dan 17 titik tubuhnya. Badan dan kedua lengannya dipotong lalu diberikan ke model pakaian (YOLO11n-cls) yang membedakan lengan pendek, lengan panjang, dan jaket. Bagian akhir model ini dilatih ulang dengan foto orang berpakaian, bukan hanya foto pakaian. Hasilnya diubah ke nilai clo, ukuran tebal pakaian dari standar ASHRAE 55: 0,57, 0,61, dan 0,96. Lengan menyilang dihitung sebagai tanda kedinginan.</p></div>
       <div><div class="step-no">2</div><h3>Model kenyamanan</h3><p>LightGBM yang dilatih dari ASHRAE Global Thermal Comfort Database II. Masukannya suhu ruang, kelembapan, kecepatan udara, clo, aktivitas, dan suhu di luar. Keluarannya peluang tiap orang ingin lebih dingin, tetap, atau lebih hangat. Jenis kelamin dan umur sengaja tidak dipakai, karena kamera tidak boleh menebaknya.</p></div>
       <div><div class="step-no">3</div><h3>Pemilih suhu</h3><p>Bukan ML. Untuk 24; 24,5; sampai 27 °C, dihitung rata-rata ketidaknyamanan semua orang, ditambah bobot untuk orang yang paling tidak nyaman, ditambah sedikit penalti untuk suhu dingin karena boros listrik. Skor terendah dipilih. Suhu AC hanya berubah kalau pilihan baru jelas lebih baik, dan naik atau turun bertahap.</p></div>
     </div>
@@ -270,7 +270,7 @@ footer p + p { margin-top: 6px }
     <div style="margin-top:36px">
       <h3 style="margin-bottom:10px">Yang belum bagus</h3>
       <ul class="limits">
-        <li>Model pakaian dilatih dari foto pakaian tanpa orang. Pada orang sungguhan ia sering salah, misalnya jaket bulu di foto "halte bus" terbaca lengan pendek. Karena itu ada koreksi manual, dan langkah berikutnya adalah melatih ulang dengan foto webcam.</li>
+        <li>Model pakaian awalnya dilatih dari foto pakaian tanpa orang, sehingga jaket di foto "halte bus" terbaca lengan pendek. Sekarang bagian akhirnya dilatih ulang dengan foto orang, dan jaket itu terbaca benar. Tapi fotonya foto jalanan, bukan webcam, dan lengan panjang masih sering tertukar dengan jaket. Karena itu tetap ada koreksi manual di daftar orang. Koreksinya menempel pada orang itu selama ia terlihat di kamera.</li>
         <li>Macro-F1 0,46 berarti tebakan untuk satu orang sering meleset. Rasa panas-dingin memang subjektif. Keputusan suhu memakai peluang semua orang sekaligus, jadi kesalahan per orang sebagian saling menutupi.</li>
         <li>Aturan lengan menyilang dan bobot di rumus pemilih suhu dipilih manual, belum dilatih dari data.</li>
         <li>Di hari terik, menurut model, orang berbaju tipis lebih nyaman di 22 °C daripada di 24–27 °C. Rentang 24–27 °C (Permen ESDM 13/2012) menukar sedikit kenyamanan dengan hemat listrik.</li>
@@ -295,7 +295,7 @@ footer p + p { margin-top: 6px }
 
   <footer>
     <p>Proyek UAS Machine Learning, Universitas Bunda Mulia, 2026. <span id="team"></span></p>
-    <p>Data: ASHRAE Global Thermal Comfort Database II; clothing-dataset-small (Alexey Grigorev). Model pose: Ultralytics YOLO11n-pose. Foto contoh: COCO dan Ultralytics. Cuaca: Open-Meteo.</p>
+    <p>Data: ASHRAE Global Thermal Comfort Database II; clothing-dataset-small (Alexey Grigorev); Clothing Co-Parsing (Yang, Luo &amp; Lin, 2014, Apache-2.0). Model pose: Ultralytics YOLO11n-pose. Foto contoh: COCO dan Ultralytics. Cuaca: Open-Meteo.</p>
   </footer>
 </main>
 
@@ -383,11 +383,19 @@ async function initVision() {
   if (!window.ort) throw new Error("onnxruntime tidak termuat");
   ort.env.wasm.wasmPaths = new URL("vendor/", location.href).href;
   ort.env.wasm.numThreads = 1;
+  let noProxy = false; try { noProxy = sessionStorage.getItem("fcNoProxy") === "1"; } catch (_) {}
+  ort.env.wasm.proxy = !!window.Worker && !noProxy;   // inference in a worker thread, so the video keeps moving while the model works
   const opt = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("waktu habis")), 30000));
-  [poseSess, clothSess] = await Promise.race([Promise.all([loadModel("m2_pose", opt), loadModel("m2_clothing", opt)]), timeout]);
+  try {
+    [poseSess, clothSess] = await Promise.race([Promise.all([loadModel("m2_pose", opt), loadModel("m2_clothing", opt)]), timeout]);
+  } catch (e) {                         // some hosts block workers: reload once without the worker
+    if (ort.env.wasm.proxy) { try { sessionStorage.setItem("fcNoProxy", "1"); location.reload(); return new Promise(() => {}); } catch (_) {} }
+    throw e;
+  }
 }
 const work = document.createElement("canvas"), wctx = work.getContext("2d", { willReadFrequently: true });
+function sizeWork(n) { if (work.width !== n) { work.width = n; work.height = n; } wctx.imageSmoothingEnabled = true; wctx.imageSmoothingQuality = "high"; }
 function toTensor(size) {
   const d = wctx.getImageData(0, 0, size, size).data, n = size * size, a = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) { a[i] = d[4 * i] / 255; a[i + n] = d[4 * i + 1] / 255; a[i + 2 * n] = d[4 * i + 2] / 255; }
@@ -399,7 +407,7 @@ function iou(a, b) {
   return u > 0 ? inter / u : 0;
 }
 async function detectPeople(src, W, H) {
-  work.width = PS; work.height = PS;
+  sizeWork(PS);
   const r = Math.min(PS / W, PS / H), nw = Math.round(W * r), nh = Math.round(H * r), px = Math.floor((PS - nw) / 2), py = Math.floor((PS - nh) / 2);
   wctx.fillStyle = "rgb(114,114,114)"; wctx.fillRect(0, 0, PS, PS); wctx.drawImage(src, 0, 0, W, H, px, py, nw, nh);
   const out = (await poseSess.run({ images: toTensor(PS) })).output0, o = out.data, N = out.dims[2], c = [];
@@ -413,16 +421,28 @@ async function detectPeople(src, W, H) {
   const keep = []; for (const p of c) if (keep.every(q => iou(p.box, q.box) < 0.5)) keep.push(p);
   return keep;
 }
-function upperBody(box, kp, W, H) {
-  const [x1, y1, x2, y2] = box, h = y2 - y1;
-  let t = y1, b = y1 + 0.6 * h;
-  if (kp[5][2] > 0.5 && kp[6][2] > 0.5) t = Math.min(kp[5][1], kp[6][1]) - 0.1 * h;
-  if (kp[11][2] > 0.5 && kp[12][2] > 0.5) b = Math.max(kp[11][1], kp[12][1]) + 0.05 * h;
-  return [Math.round(Math.max(0, x1)), Math.round(Math.max(0, t)), Math.round(Math.min(W, x2)), Math.round(Math.min(H, Math.max(b, t + 0.3 * h)))];
+// Torso plus both arms, as a square that may reach outside the picture (padded grey).
+// Same rule as clothing_crop() in the training script, so the model sees what it was trained on.
+function clothingCrop(box, kp) {
+  const [x1, y1, x2, y2] = box, bw = x2 - x1, bh = y2 - y1, vis = i => kp[i][2] > 0.4;
+  const sh = [5, 6].filter(vis);
+  let sw = sh.length === 2 ? Math.abs(kp[5][0] - kp[6][0]) : 0.35 * bw; sw = Math.max(sw, 0.2 * bw);
+  const arm = [5, 6, 7, 8, 9, 10].filter(vis);
+  let L = x1, R = x2;
+  if (arm.length) { const xs = arm.map(i => kp[i][0]); L = Math.min(...xs) - 0.2 * sw; R = Math.max(...xs) + 0.2 * sw; }
+  L = Math.max(L, x1 - 0.05 * bw); R = Math.min(R, x2 + 0.05 * bw);
+  const top = sh.length ? Math.min(...sh.map(i => kp[i][1])) - 0.35 * sw : y1 + 0.12 * bh;
+  const bots = [...[11, 12].filter(vis).map(i => kp[i][1]), ...[9, 10].filter(vis).map(i => kp[i][1] + 0.1 * sw), ...[7, 8].filter(vis).map(i => kp[i][1] + 0.6 * sw)];
+  let bot = bots.length ? Math.max(...bots) + 0.08 * sw : top + 1.6 * sw;
+  bot = Math.min(bot, y2); if (bot - top < 0.8 * sw) bot = top + 0.8 * sw;
+  const side = Math.max(R - L, bot - top), cx = (L + R) / 2, cy = (top + bot) / 2;
+  return [cx - side / 2, cy - side / 2, side];
 }
-async function classifyClothing(src, crop) {
-  const [x1, y1, x2, y2] = crop, w = x2 - x1, h = y2 - y1, m = Math.min(w, h);
-  work.width = CS; work.height = CS; wctx.drawImage(src, x1 + (w - m) / 2, y1 + (h - m) / 2, m, m, 0, 0, CS, CS);
+async function classifyClothing(src, sq, W, H) {
+  const [x, y, s0] = sq, s = Math.max(s0, 4), k = CS / s;
+  sizeWork(CS); wctx.fillStyle = "rgb(114,114,114)"; wctx.fillRect(0, 0, CS, CS);
+  const ix1 = Math.max(0, x), iy1 = Math.max(0, y), ix2 = Math.min(W, x + s), iy2 = Math.min(H, y + s);
+  if (ix2 > ix1 && iy2 > iy1) wctx.drawImage(src, ix1, iy1, ix2 - ix1, iy2 - iy1, (ix1 - x) * k, (iy1 - y) * k, (ix2 - ix1) * k, (iy2 - iy1) * k);
   const out = await clothSess.run({ [clothSess.inputNames[0]]: toTensor(CS) }), p = out[clothSess.outputNames[0]].data, probs = {};
   st.clsOrder.forEach((c, i) => probs[c] = p[i]);
   return probs;
@@ -436,59 +456,138 @@ function armsCrossed(kp) {             // same rule as 03_model/model_visi/pipel
 }
 async function analyse(src, W, H) {
   const found = await detectPeople(src, W, H), people = [];
-  for (const f of found) people.push({ ...f, probs: await classifyClothing(src, upperBody(f.box, f.keypoints, W, H)), arms_crossed: armsCrossed(f.keypoints) });
+  for (const f of found) people.push({ ...f, probs: await classifyClothing(src, clothingCrop(f.box, f.keypoints), W, H), arms_crossed: armsCrossed(f.keypoints) });
   return people;
 }
 FC.analyse = analyse;
 
-function setPeople(list) {
-  const prev = st.people;
-  list = list.slice().sort((a, b) => (a.box[0] + a.box[2]) - (b.box[0] + b.box[2]));     // left to right
-  st.people = list.map((p, i) => {
-    const label = Object.keys(p.probs).reduce((a, b) => p.probs[a] >= p.probs[b] ? a : b);
-    const expected = Object.entries(p.probs).reduce((s, [c, v]) => s + CLO[c] * v, 0);
-    const fix = prev[i] && prev[i].fix && list.length === prev.length ? prev[i].fix : null;
-    return { box: p.box, kp: p.keypoints, probs: p.probs, label, fix, clo: fix ? CLO[fix] : expected, arms: !!p.arms_crossed };
-  });
-  update();
+/* ---------- tracking: one stable record per person across frames ----------
+   The camera is analysed as often as the device allows. Each detection is matched to the
+   person it was last frame, so numbers, labels and manual corrections stay with that person.
+   Clothing is re-checked about every 0.7 s per person and averaged, so labels do not flicker. */
+const TR = { keepMs: 700, confirm: 3, clsMs: 700, ema: 0.35, switchBy: 0.12 };
+let tracks = [];
+const argmaxKey = o => Object.keys(o).reduce((a, b) => o[a] >= o[b] ? a : b);
+function freeSlot() { const used = new Set(tracks.map(t => t.slot)); let s = 1; while (used.has(s)) s++; return s; }
+function newTrack(det, now, snap) {
+  const t = { slot: snap ? freeSlot() : 0, box: det.box.slice(), kp: det.keypoints.map(k => k.slice()), dbox: det.box.slice(), dkp: det.keypoints.map(k => k.slice()),
+    probs: null, label: null, fix: null, clo: CLO.lengan_panjang, armsScore: det.arms_crossed ? 1 : 0, arms: !!det.arms_crossed,
+    hits: snap ? TR.confirm : 1, seen: now, missed: 0, clsAt: 0, alpha: snap ? 1 : 0, k: null, dp: null };
+  tracks.push(t); return t;
 }
+function setProbs(t, probs, first) {
+  if (first || !t.probs) t.probs = { ...probs };
+  else for (const c in probs) t.probs[c] = (1 - TR.ema) * t.probs[c] + TR.ema * probs[c];
+  const top = argmaxKey(t.probs);
+  if (!t.label || (top !== t.label && t.probs[top] - t.probs[t.label] > TR.switchBy)) t.label = top;
+  t.clo = t.fix ? CLO[t.fix] : Object.entries(t.probs).reduce((s, [c, v]) => s + CLO[c] * v, 0);
+}
+function associate(dets, now) {
+  const pairs = [];
+  tracks.forEach((t, ti) => dets.forEach((d, di) => {
+    const o = iou(t.box, d.box), tw = t.box[2] - t.box[0];
+    const dist = Math.hypot((t.box[0] + t.box[2] - d.box[0] - d.box[2]) / 2, (t.box[1] + t.box[3] - d.box[1] - d.box[3]) / 2) / Math.max(tw, 1);
+    const s = o > 0.15 ? o : dist < 0.45 ? 0.15 - dist * 0.2 : -1;
+    if (s > 0) pairs.push([s, ti, di]);
+  }));
+  pairs.sort((a, b) => b[0] - a[0]);
+  const tUsed = new Set(), dUsed = new Set();
+  for (const [, ti, di] of pairs) {
+    if (tUsed.has(ti) || dUsed.has(di)) continue; tUsed.add(ti); dUsed.add(di);
+    const t = tracks[ti], d = dets[di];
+    t.box = d.box.slice(); t.kp = d.keypoints.map(k => k.slice()); t.hits++; t.seen = now; t.missed = 0;
+    if (!t.slot && t.hits >= TR.confirm) t.slot = freeSlot();   // numbered only once the person is stable
+    t.armsScore = 0.7 * t.armsScore + 0.3 * (d.arms_crossed ? 1 : 0);
+    if (t.arms && t.armsScore < 0.35) t.arms = false; else if (!t.arms && t.armsScore > 0.65) t.arms = true;
+  }
+  tracks.forEach((t, ti) => { if (!tUsed.has(ti)) t.missed++; });
+  dets.forEach((d, di) => { if (!dUsed.has(di)) newTrack(d, now, false); });
+  // forget a person after several missed rounds (counted in rounds, so slow laptops behave the same)
+  tracks = tracks.filter(t => t.hits >= TR.confirm ? !(t.missed >= 4 && now - t.seen > TR.keepMs) : t.missed < 1);
+  // a person who only just appeared takes a lower number if one became free (e.g. after a brief false detection)
+  for (const t of tracks.filter(t => t.slot && t.hits < 20).sort((a, b) => a.slot - b.slot)) { t.slot = 0; t.slot = freeSlot(); }
+}
+const live = t => t.hits >= TR.confirm && t.probs;
+function commit(force) {
+  st.people = tracks.filter(live).sort((a, b) => a.slot - b.slot);
+  requestUpdate(force);
+}
+function setPeople(list) {             // a still photo: start fresh, no smoothing
+  tracks = []; const now = performance.now();
+  list.slice().sort((a, b) => (a.box[0] + a.box[2]) - (b.box[0] + b.box[2])).forEach(p => {
+    const t = newTrack({ box: p.box, keypoints: p.keypoints, arms_crossed: p.arms_crossed }, now, true);
+    setProbs(t, p.probs, true);
+  });
+  mirror = false; commit(true);
+}
+FC.tracks = () => tracks;
 
-/* ---------- drawing the camera picture ---------- */
+/* ---------- drawing the camera picture ----------
+   The canvas is drawn at screen resolution (sharp text), boxes and joints glide toward
+   the latest detection every frame, and the front camera is shown mirrored like a selfie. */
 const stage = $("#stage"), g = stage.getContext("2d");
 const BONES = [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12]];
-const TAG_FEEL = ["#ffb27a", "#d4dbd6", "#8cc0ff"];        // on the dark tag, same in both themes
-const LINE_FEEL = ["#e07a2e", "#c9d1cb", "#3d86d8"];
-let frame = null, video = null;
-function render() {
+const TAG_FEEL = ["#ffb27a", "#dfe5e0", "#9ccaff"];        // on the dark tag, same in both themes
+const LINE_FEEL = ["#ff8a3d", "#e6ebe7", "#4a9bff"];
+let frame = null, video = null, mirror = false, lastT = 0;
+const FONT = (w, px) => `${w} ${px}px "Public Sans", system-ui, sans-serif`;
+function fitStage(W, H) {
+  const host = stage.parentElement, full = bench.classList.contains("present") || document.fullscreenElement === bench;
+  const avW = host.clientWidth || W, avH = window.innerHeight * (full ? 0.86 : 0.7);
+  const sc = Math.min(avW / W, avH / H), cw = Math.max(1, Math.floor(W * sc)), ch = Math.max(1, Math.floor(H * sc));
+  const dpr = Math.min(2, window.devicePixelRatio || 1), bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+  if (stage.width !== bw || stage.height !== bh) { stage.width = bw; stage.height = bh; stage.style.width = cw + "px"; stage.style.height = ch + "px"; }
+  return { k: bw / W, cw, dpr };
+}
+function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function render(t) {
   requestAnimationFrame(render);
+  const dt = Math.min(100, lastT ? t - lastT : 16); lastT = t;
   const src = video || frame; if (!src) return;
   const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height; if (!W || !H) return;
-  if (stage.width !== W || stage.height !== H) { stage.width = W; stage.height = H; }
-  g.drawImage(src, 0, 0, W, H);
+  const { k: K, cw, dpr } = fitStage(W, H), CW = stage.width, CH = stage.height;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingQuality = "high";
+  if (mirror) { g.save(); g.translate(CW, 0); g.scale(-1, 1); g.drawImage(src, 0, 0, CW, CH); g.restore(); } else g.drawImage(src, 0, 0, CW, CH);
   if (!st.model) return;
-  const u = Math.max(W, H) / 640, placed = [];
-  st.people.forEach((p, i) => {
-    const { pr, k } = feelOf(p), [x1, y1, x2, y2] = p.box, bw = x2 - x1, bh = y2 - y1, L = Math.min(bw, bh) * 0.16;
-    g.strokeStyle = LINE_FEEL[k]; g.lineWidth = 3 * u; g.lineCap = "square";
+  const X = x => (mirror ? W - x : x) * K, Y = y => y * K;
+  const ab = 1 - Math.exp(-dt / 90), ak = 1 - Math.exp(-dt / 70), af = 1 - Math.exp(-dt / 180), ap = 1 - Math.exp(-dt / 260);
+  const u = Math.max(0.85, Math.min(1.5, cw / 640)) * dpr, now = performance.now(), placed = [];
+  for (const p of tracks) {
+    if (!live(p)) continue;
+    for (let i = 0; i < 4; i++) p.dbox[i] += (p.box[i] - p.dbox[i]) * ab;
+    for (let i = 0; i < 17; i++) { const a = p.dkp[i], b = p.kp[i]; a[0] += (b[0] - a[0]) * ak; a[1] += (b[1] - a[1]) * ak; a[2] += (b[2] - a[2]) * ak; }
+    const gone = p.missed >= 2; p.alpha += ((gone ? 0 : 1) - p.alpha) * (gone ? 1 - Math.exp(-dt / 90) : af);
+    if (p.alpha < 0.05) continue;
+    const { pr, k: k0 } = feelOf(p);
+    if (p.k == null || (k0 !== p.k && pr[k0] > pr[p.k] + 0.04)) p.k = k0;
+    const kk = p.k; p.dp = p.dp == null ? pr[kk] : p.dp + (pr[kk] - p.dp) * ap;
+    let x1 = X(p.dbox[0]), x2 = X(p.dbox[2]); if (x1 > x2) [x1, x2] = [x2, x1];
+    const y1 = Y(p.dbox[1]), y2 = Y(p.dbox[3]), L = Math.min(x2 - x1, y2 - y1) * 0.14;
+    g.globalAlpha = p.alpha;
+    g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.6 * u; g.lineCap = "round";
+    for (const [a, b] of BONES) { const A = p.dkp[a], B = p.dkp[b]; if (A[2] > 0.45 && B[2] > 0.45) { g.beginPath(); g.moveTo(X(A[0]), Y(A[1])); g.lineTo(X(B[0]), Y(B[1])); g.stroke(); } }
+    g.strokeStyle = LINE_FEEL[kk]; g.lineWidth = 3.2 * u; g.lineCap = "round"; g.lineJoin = "round";
     g.beginPath();
     g.moveTo(x1, y1 + L); g.lineTo(x1, y1); g.lineTo(x1 + L, y1);
     g.moveTo(x2 - L, y1); g.lineTo(x2, y1); g.lineTo(x2, y1 + L);
     g.moveTo(x1, y2 - L); g.lineTo(x1, y2); g.lineTo(x1 + L, y2);
     g.moveTo(x2 - L, y2); g.lineTo(x2, y2); g.lineTo(x2, y2 - L);
     g.stroke();
-    g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 1.5 * u;
-    for (const [a, b] of BONES) if (p.kp[a][2] > 0.4 && p.kp[b][2] > 0.4) { g.beginPath(); g.moveTo(p.kp[a][0], p.kp[a][1]); g.lineTo(p.kp[b][0], p.kp[b][1]); g.stroke(); }
-    const l1 = `${i + 1}  ${CLOTH[p.fix || p.label]}${p.arms ? ", lengan menyilang" : ""}`, l2 = `${FEEL[k].word} ${pct(pr[k])}`;
-    g.font = `600 ${12 * u}px "Public Sans", system-ui, sans-serif`; const w1 = g.measureText(l1).width;
-    g.font = `700 ${15 * u}px "Public Sans", system-ui, sans-serif`; const w2 = g.measureText(l2).width;
-    const tw = Math.max(w1, w2) + 16 * u, th = 42 * u, tx = Math.min(Math.max(2, x1), W - tw - 2);
-    let ty = y1 - th - 6 * u; if (ty < 2) ty = y1 + 6 * u;
-    for (let n = 0; n < 6 && placed.some(r => tx < r[0] + r[2] && tx + tw > r[0] && ty < r[1] + r[3] && ty + th > r[1]); n++) ty += th + 4 * u;
+    if (gone && p.alpha < 0.6) { g.globalAlpha = 1; continue; }
+    const l1 = `${p.slot}  ·  ${CLOTH[p.fix || p.label]}${p.arms ? ", lengan menyilang" : ""}`, l2 = `${FEEL[kk].word} ${Math.round(p.dp * 100)}%`;
+    g.font = FONT(600, 13 * u); const w1 = g.measureText(l1).width;
+    g.font = FONT(700, 19 * u); const w2 = g.measureText(l2).width;
+    const pad = 11 * u, tw = Math.max(w1, w2) + pad * 2 + 4 * u, th = 52 * u;
+    const tx = Math.min(Math.max(4 * u, x1), CW - tw - 4 * u);
+    let ty = y1 - th - 8 * u; if (ty < 4 * u) ty = y1 + 8 * u;
+    for (let n = 0; n < 6 && placed.some(r => tx < r[0] + r[2] && tx + tw > r[0] && ty < r[1] + r[3] && ty + th > r[1]); n++) ty += th + 6 * u;
     placed.push([tx, ty, tw, th]);
-    g.fillStyle = "rgba(14,18,16,.86)"; g.fillRect(tx, ty, tw, th);
-    g.fillStyle = "#f3f4f1"; g.font = `600 ${12 * u}px "Public Sans", system-ui, sans-serif`; g.fillText(l1, tx + 8 * u, ty + 16 * u);
-    g.fillStyle = TAG_FEEL[k]; g.font = `700 ${15 * u}px "Public Sans", system-ui, sans-serif`; g.fillText(l2, tx + 8 * u, ty + 34 * u);
-  });
+    g.fillStyle = "rgba(12,15,13,.84)"; roundRect(tx, ty, tw, th, 7 * u); g.fill();
+    g.fillStyle = LINE_FEEL[kk]; roundRect(tx, ty, 4 * u, th, 2 * u); g.fill();
+    g.fillStyle = "#f3f4f1"; g.font = FONT(600, 13 * u); g.fillText(l1, tx + pad + 4 * u, ty + 20 * u);
+    g.fillStyle = TAG_FEEL[kk]; g.font = FONT(700, 19 * u); g.fillText(l2, tx + pad + 4 * u, ty + 42 * u);
+    g.globalAlpha = 1;
+  }
 }
 requestAnimationFrame(render);
 
@@ -537,20 +636,36 @@ function update() {
     if (d.best.s === 24 && d.rows[0].cool > d.rows[0].warm) why += " 24 °C adalah batas terendah yang diizinkan (Permen ESDM 13/2012).";
   }
   $("#recoWhy").textContent = why;
-  drawStrip(d);
-  const ul = $("#people"); ul.replaceChildren();
-  st.people.forEach((p, i) => {
-    const f = feels[i], li = document.createElement("li");
-    const opts = Object.keys(CLO).map(c => `<option value="${c}"${(p.fix || p.label) === c ? " selected" : ""}>${CLOTH[c]}${!p.fix && c === p.label ? ` (${pct(p.probs[c])})` : ""}</option>`).join("");
-    li.innerHTML = `<span class="num muted">${i + 1}</span><select id="cl${i}" aria-label="Pakaian orang ${i + 1}">${opts}</select><span class="feel ${FEEL[f.k].cls}">${FEEL[f.k].word} ${pct(f.pr[f.k])}</span>`;
-    li.querySelector("select").addEventListener("change", e => { p.fix = e.target.value; p.clo = CLO[p.fix]; update(); });
-    ul.appendChild(li);
+  const strip = JSON.stringify(d.rows.map(r => [r.s, Math.round(r.cool * 100), Math.round(r.warm * 100)]).concat([d.best.s]));
+  if (strip !== update.strip) { update.strip = strip; drawStrip(d); }
+  // the list is rebuilt only when who is there or what they wear changes; numbers update in place
+  const ul = $("#people"), sig = st.people.map(p => `${p.slot}:${p.fix || p.label}:${p.fix ? 1 : 0}`).join(",") || "none";
+  const busyList = ul.contains(document.activeElement) && document.activeElement.tagName === "SELECT";
+  if (sig !== update.sig && !busyList) {
+    update.sig = sig; ul.replaceChildren();
+    st.people.forEach(p => {
+      const li = document.createElement("li");
+      const opts = Object.keys(CLO).map(c => `<option value="${c}"${(p.fix || p.label) === c ? " selected" : ""}>${CLOTH[c]}${!p.fix && c === p.label ? " (tebakan)" : ""}</option>`).join("");
+      li.innerHTML = `<span class="num muted">${p.slot}</span><select aria-label="Pakaian orang ${p.slot}">${opts}</select><span class="feel"></span>`;
+      li.querySelector("select").addEventListener("change", e => { p.fix = e.target.value; p.clo = CLO[p.fix]; update.sig = null; update(); });
+      li._p = p; ul.appendChild(li);
+    });
+    if (!n) ul.innerHTML = `<li><span></span><span class="muted">Belum ada orang terlihat.</span><span></span></li>`;
+  }
+  ul.querySelectorAll("li").forEach(li => {
+    if (!li._p) return; const i = st.people.indexOf(li._p); if (i < 0) return;
+    const f = feels[i], s = li.querySelector(".feel"); s.className = `feel ${FEEL[f.k].cls}`; s.textContent = `${FEEL[f.k].word} ${pct(f.pr[f.k])}`;
   });
-  if (!n) ul.innerHTML = `<li><span></span><span class="muted">Belum ada orang terlihat.</span><span></span></li>`;
   $("#stCount").innerHTML = `<b class="num">${n}</b> orang`;
   drawAC();
 }
 FC.update = update;
+let updTimer = 0, updLast = 0;
+function requestUpdate(force) {      // at most ~4 times a second while the camera runs
+  const now = performance.now();
+  if (force || now - updLast > 250) { clearTimeout(updTimer); updTimer = 0; updLast = now; update(); }
+  else if (!updTimer) updTimer = setTimeout(() => { updTimer = 0; updLast = performance.now(); update(); }, 250 - (now - updLast));
+}
 
 /* ---------- the simulated AC ---------- */
 function drawAC() {
@@ -625,9 +740,48 @@ $("#fileIn").addEventListener("change", async e => {
 });
 function stopCam() {
   if (!stream) return;
-  if (video && video.videoWidth) { const c = document.createElement("canvas"); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext("2d").drawImage(video, 0, 0); frame = c; }
-  stream.getTracks().forEach(t => t.stop()); stream = null; video = null; clearInterval(timer);
+  camRun++;
+  if (video && video.videoWidth) { const c = document.createElement("canvas"); c.width = video.videoWidth; c.height = video.videoHeight; const x = c.getContext("2d");
+    if (mirror) { x.translate(c.width, 0); x.scale(-1, 1); } x.drawImage(video, 0, 0); frame = c;
+    if (mirror) { const W = c.width; for (const t of tracks) { const fl = b => [W - b[2], b[1], W - b[0], b[3]]; t.box = fl(t.box); t.dbox = fl(t.dbox); for (const a of [t.kp, t.dkp]) for (const q of a) q[0] = W - q[0]; } } }
+  stream.getTracks().forEach(t => t.stop()); stream = null; video = null; mirror = false;
+  tracks = tracks.filter(live); tracks.forEach(t => { t.missed = 0; t.alpha = 1; }); commit(true);
   $("#btnCam").textContent = "Pakai kamera"; $("#btnFlip").hidden = true;
+}
+let camRun = 0;
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function camLoop(v, run) {      // analyse frames back to back, as fast as this device allows
+  const shot = document.createElement("canvas"), sx = shot.getContext("2d");
+  const perf = FC.perf = { fps: 0, pose: 0, cls: 0, n: 0 };
+  let tPrev = performance.now();
+  while (run === camRun && stream) {
+    if (!v.videoWidth || document.hidden) { await sleep(120); continue; }
+    const W = v.videoWidth, H = v.videoHeight;
+    if (shot.width !== W || shot.height !== H) { shot.width = W; shot.height = H; tracks = []; }   // camera changed resolution: coordinates changed
+    sx.drawImage(v, 0, 0);
+    const t0 = performance.now();
+    let dets;
+    try { dets = await detectPeople(shot, W, H); } catch (e) { console.warn(e); await sleep(300); continue; }
+    if (run !== camRun) break;
+    const t1 = performance.now();
+    dets.forEach(d => d.arms_crossed = armsCrossed(d.keypoints));
+    associate(dets, t1);
+    // clothing: new people first, then whoever was checked longest ago; at most two per frame
+    const due = tracks.filter(t => t.seen === t1 && (!t.probs || t1 - t.clsAt > TR.clsMs)).sort((a, b) => a.clsAt - b.clsAt).slice(0, 2);
+    for (const t of due) {
+      try { setProbs(t, await classifyClothing(shot, clothingCrop(t.box, t.kp), W, H), !t.probs); t.clsAt = t1; } catch (e) { console.warn(e); }
+    }
+    if (run !== camRun) break;
+    const t2 = performance.now();
+    perf.pose = perf.pose ? 0.8 * perf.pose + 0.2 * (t1 - t0) : t1 - t0;
+    if (due.length) perf.cls = perf.cls ? 0.8 * perf.cls + 0.2 * (t2 - t1) / due.length : (t2 - t1) / due.length;
+    const fps = 1000 / Math.max(1, t2 - tPrev); perf.fps = perf.fps ? 0.85 * perf.fps + 0.15 * fps : fps; tPrev = t2;
+    commit(false);
+    if (++perf.n % 10 === 1)
+      $("#stEngine").innerHTML = `Model berjalan di perangkat ini, <b class="num">${fmt(perf.fps, 0)}</b> analisis per detik`;
+    await nextFrame();
+  }
 }
 async function startCam() {
   if (st.engine !== "onnx") { note("Model visi belum siap di halaman ini. Tunggu sebentar, atau buka lewat link GitHub Pages di Chrome."); return; }
@@ -635,17 +789,13 @@ async function startCam() {
     stopCam();
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
     const v = document.createElement("video"); v.srcObject = stream; v.muted = true; v.playsInline = true; await v.play(); video = v;
+    const settings = stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings() : {};
+    mirror = settings.facingMode ? settings.facingMode !== "environment" : facing === "user";
+    tracks = []; commit(true);
     $("#btnCam").textContent = "Matikan kamera"; note("");
     document.querySelectorAll(".samples button").forEach(x => x.setAttribute("aria-pressed", "false"));
     try { const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"); $("#btnFlip").hidden = cams.length < 2; } catch (_) {}
-    const shot = document.createElement("canvas");
-    const tick = async () => {
-      if (busy || !stream) return; busy = true;
-      shot.width = v.videoWidth; shot.height = v.videoHeight; shot.getContext("2d").drawImage(v, 0, 0);
-      const t0 = performance.now();
-      try { setPeople(await analyse(shot, shot.width, shot.height)); $("#stEngine").innerHTML = `Model berjalan di perangkat ini, <b class="num">${fmt((performance.now() - t0) / 1000, 1)} dtk</b> per analisis`; } finally { busy = false; }
-    };
-    timer = setInterval(tick, 1200); tick();
+    camLoop(v, ++camRun);
   } catch (e) {
     stream = null;
     note(e.name === "NotAllowedError" ? "Izin kamera ditolak. Izinkan kamera di pengaturan browser, lalu coba lagi." : `Kamera tidak bisa dibuka (${e.name}). Kamera hanya jalan di halaman https atau localhost, misalnya lewat link GitHub Pages.`);
@@ -759,7 +909,15 @@ function renderReading(m, cm) {
   const cb = m.calibration_holdout;
   if (cb) $("#calibTxt").textContent = `Data: ${m.rows.toLocaleString("id-ID")} jawaban dari ${m.buildings} gedung ber-AC. Kota tropis: Jakarta, Bandung, Kuala Lumpur, Singapura, Bangkok, dan lima kota lain. Peluang dikalibrasi ulang dengan proporsi jawaban (log-loss ${fmt(cb.logloss_raw, 3)} menjadi ${fmt(cb.logloss_prior_corrected, 3)}) karena pemilih suhu butuh peluang yang jujur.`;
   whatIf($("#wiChart"), m);
-  if (cm) {
+  if (cm && cm.people_test) {          // retrained model: compare old and new on people and on garment photos
+    const pt = cm.people_test, gt = cm.garment_test, td = cm.train_data;
+    $("#clTbl").innerHTML = `<tr><th>Diuji pada</th><th>Model lama</th><th>Model baru</th><th>Foto</th></tr>` +
+      [["Foto orang (Clothing Co-Parsing, dipisah)", pt.old_accuracy, pt.accuracy, pt.n, 1], ["Foto orang yang dibuat mirip webcam", pt.webcam_like_old_accuracy, pt.webcam_like_accuracy, pt.n, 1],
+       ["Foto pakaian saja (clothing-dataset-small)", gt.old_accuracy, gt.accuracy, gt.n]]
+        .map(([n, a, b, k, mine]) => `<tr${mine ? ' class="mine"' : ""}><td>${n}</td><td>${fmt(a, 3)}</td><td>${fmt(b, 3)}</td><td>${k}</td></tr>`).join("");
+    const pc = pt.per_class, nPeople = Object.values(td.ccp_people).reduce((s, v) => s + v, 0);
+    $("#clTxt").textContent = `Angka di tabel adalah akurasi. Model pakaian dilatih ulang dengan ${nPeople.toLocaleString("id-ID")} foto orang berpakaian dari Clothing Co-Parsing. Label lengan dan jaketnya dibuat otomatis dari anotasi per piksel. Recall per kelas pada foto orang: lengan pendek ${fmt(pc.lengan_pendek.recall, 2)}, jaket ${fmt(pc.luaran_jaket.recall, 2)}, lengan panjang ${fmt(pc.lengan_panjang.recall, 2)} (yang paling sering tertukar dengan jaket).`;
+  } else if (cm) {
     const order = ["lengan_pendek", "lengan_panjang", "luaran_jaket"];
     $("#clTbl").innerHTML = `<tr><th>Kelas</th><th>clo</th><th>Presisi</th><th>Recall</th><th>Foto uji</th></tr>` +
       order.map(c => { const r = cm.per_class[c]; return `<tr><td>${CLOTH[c]}</td><td>${fmt(CLO[c], 2)}</td><td>${fmt(r.precision, 3)}</td><td>${fmt(r.recall, 3)}</td><td>${r.n}</td></tr>`; }).join("");
