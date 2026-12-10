@@ -1,44 +1,4 @@
 {
- "test_images": 162,
- "accuracy": 0.944,
- "macro_f1": 0.945,
- "per_class": {
-  "lengan_panjang": {
-   "precision": 0.985,
-   "recall": 0.889,
-   "f1": 0.934,
-   "n": 72
-  },
-  "lengan_pendek": {
-   "precision": 0.929,
-   "recall": 1.0,
-   "f1": 0.963,
-   "n": 52
-  },
-  "luaran_jaket": {
-   "precision": 0.902,
-   "recall": 0.974,
-   "f1": 0.937,
-   "n": 38
-  }
- },
- "confusion": {
-  "lengan_panjang": {
-   "lengan_panjang": 64,
-   "lengan_pendek": 4,
-   "luaran_jaket": 4
-  },
-  "lengan_pendek": {
-   "lengan_panjang": 0,
-   "lengan_pendek": 52,
-   "luaran_jaket": 0
-  },
-  "luaran_jaket": {
-   "lengan_panjang": 1,
-   "lengan_pendek": 0,
-   "luaran_jaket": 37
-  }
- },
  "class_order": [
   "lengan_panjang",
   "lengan_pendek",
@@ -48,5 +8,80 @@
   "lengan_pendek": 0.57,
   "lengan_panjang": 0.61,
   "luaran_jaket": 0.96
- }
+ },
+ "retrained": "lapisan terakhir (1280 -> 3) dilatih ulang; backbone YOLO11n-cls tetap",
+ "train_data": {
+  "ccp_people": {
+   "lengan_panjang": 181,
+   "lengan_pendek": 234,
+   "luaran_jaket": 1054
+  },
+  "ccp_photos_train": 1176,
+  "ccp_photos_test": 293,
+  "cds_train_images": 1588
+ },
+ "people_test": {
+  "n": 293,
+  "accuracy": 0.795,
+  "macro_f1": 0.683,
+  "old_accuracy": 0.696,
+  "old_macro_f1": 0.495,
+  "webcam_like_accuracy": 0.778,
+  "webcam_like_old_accuracy": 0.471,
+  "per_class": {
+   "lengan_panjang": {
+    "precision": 0.366,
+    "recall": 0.429,
+    "f1": 0.395,
+    "n": 35
+   },
+   "lengan_pendek": {
+    "precision": 0.696,
+    "recall": 0.886,
+    "f1": 0.78,
+    "n": 44
+   },
+   "luaran_jaket": {
+    "precision": 0.913,
+    "recall": 0.836,
+    "f1": 0.873,
+    "n": 214
+   }
+  },
+  "confusion": {
+   "lengan_panjang": {
+    "lengan_panjang": 15,
+    "lengan_pendek": 6,
+    "luaran_jaket": 14
+   },
+   "lengan_pendek": {
+    "lengan_panjang": 2,
+    "lengan_pendek": 39,
+    "luaran_jaket": 3
+   },
+   "luaran_jaket": {
+    "lengan_panjang": 24,
+    "lengan_pendek": 11,
+    "luaran_jaket": 179
+   }
+  }
+ },
+ "garment_test": {
+  "n": 162,
+  "accuracy": 0.951,
+  "macro_f1": 0.952,
+  "old_accuracy": 0.938
+ },
+ "samples": {
+  "baru": {
+   "accuracy": 0.5
+  },
+  "lama": {
+   "accuracy": 0.333
+  },
+  "n": 6
+ },
+ "test_images": 162,
+ "accuracy": 0.951,
+ "macro_f1": 0.952
 }
